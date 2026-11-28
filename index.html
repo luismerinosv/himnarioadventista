@@ -8610,8 +8610,17 @@ function stopHymn() {
         });
     }
 
-    window.onload = async function() => {
-    const urlParams = new URLSearchParams(window.location.search);
+    window.onload = async function() {
+        const urlParams = new URLSearchParams(window.location.search);
+
+        if (urlParams.get('obs') === '1' || urlParams.get('projector') === '1') {
+            document.body.classList.add('obs-mode');
+            const stage = document.getElementById('nativeProjectionStage');
+            if (stage) {
+                stage.style.display = 'block';
+                stage.style.zIndex = '999999';
+            }
+
             if (urlParams.get('projector') === '1') {
                 const enterProjFs = () => {
                     if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -8644,7 +8653,6 @@ function stopHymn() {
             return;
         }
 
-        
         const autoChk = document.getElementById('autoPlayAllCheckbox');
         if (autoChk) autoChk.checked = false;
         const instChk = document.getElementById('instrumentalCheckbox');
@@ -8667,6 +8675,5 @@ function stopHymn() {
         procesarParametrosURL();
     };
 </script>
-
 </body>
 </html>
