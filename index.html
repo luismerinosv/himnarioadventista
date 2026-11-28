@@ -7202,13 +7202,16 @@
         nativeProjectionActive = false;
         const stage = document.getElementById('nativeProjectionStage');
         if (stage) {
+            if (document.fullscreenElement === stage && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
             stage.style.display = 'none';
         }
         actualizarStageProyeccionNativa({ type: 'STOP' });
 
         if (projectionWindow && !projectionWindow.closed) {
             syncChannel.postMessage({ type: 'CLOSE' });
-            try { projectionWindow.close(); } catch (e) {}
+            projectionWindow.close();
         }
         cerrarVentanasPantallasExtra();
         projectionWindow = null;
@@ -7244,7 +7247,7 @@
         const select = document.getElementById('screenSelect');
 
         if (checkbox.checked) {
-            const teniaProyeccionExterna = Boolean(projectionWindow && !projectionWindow.closed);
+            const teniaProyeccionExterna = nativeProjectionActive || Boolean(projectionWindow && !projectionWindow.closed);
 
             if (esPantallaPrincipalSeleccionada() || noHayMasPantallas()) {
                 document.body.classList.remove('projecting-external');
@@ -7255,93 +7258,6 @@
                 }
                 return;
             }
-
-            salirFullPantallaPrincipal();
-
-            // 1. Mantener visible el himnario y mostrar la portada del himno en lugar del video
-            document.body.classList.add('projecting-external');
-            if (currentHimno) {
-                document.body.classList.add('has-active-hymn');
-                const poster = document.getElementById('posterOverlay');
-                if (poster) poster.style.display = 'none';
-                if (!hymnCoverCache.has(currentHimno.num)) {
-                    capturarFramePortadaDesdeVideo(currentHimno.num);
-                }
-                cargarPortadaHimno(currentHimno);
-            } else {
-                document.body.classList.remove('has-active-hymn');
-                const poster = document.getElementById('posterOverlay');
-                if (poster) poster.style.display = 'flex';
-            }
-
-            // 2. Obtener coordenadas de la segunda pantalla
-            if (displaysList.length === 0 && 'getScreenDetails' in window) {
-                await detectarPantallas(true);
-            }
-
-            const screenIdx = parseInt(select.value, 10);
-            const targetScr = (!isNaN(screenIdx) && displaysList[screenIdx])
-                ? displaysList[screenIdx]
-                : displaysList.find(s => !s.isPrimary);
-
-            let features = 'popup=yes,menubar=no,toolbar=no,location=no,status=no';
-            if (targetScr) {
-                features += `,left=${targetScr.availLeft},top=${targetScr.availTop},width=${targetScr.availWidth},height=${targetScr.availHeight}`;
-            } else {
-                const leftOffset = window.screen.availWidth || window.screen.width || 1280;
-                features += `,left=${leftOffset},top=0,width=1280,height=720`;
-            }
-
-            // 3. Abrir ventana independiente en la segunda pantalla
-            if (!projectionWindow || projectionWindow.closed) {
-                projectionWindow = window.open('', 'HimnarioProyeccionPrincipal', features);
-                if (!projectionWindow) {
-                    alert("Tu navegador bloqueó la ventana emergente de proyección. Permite las ventanas emergentes en el ícono de la barra de direcciones.");
-                    checkbox.checked = false;
-                    document.body.classList.remove('projecting-external');
-                    badge.innerText = "Pantalla única";
-                    await restaurarVideoLocalSiEstabaPausado();
-                    return;
-                }
-                projectionWindow.document.open();
-                projectionWindow.document.write(projectionHtmlContent);
-                projectionWindow.document.close();
-
-                projectionWindow.onbeforeunload = () => {
-                    if (checkbox.checked) {
-                        checkbox.checked = false;
-                        document.body.classList.remove('projecting-external');
-                        badge.innerText = "Pantalla única";
-                        cerrarVentanasPantallasExtra();
-                        restaurarVideoLocalSiEstabaPausado();
-                    }
-                };
-            } else if (targetScr) {
-                try {
-                    projectionWindow.moveTo(targetScr.availLeft, targetScr.availTop);
-                    projectionWindow.resizeTo(targetScr.availWidth, targetScr.availHeight);
-                } catch (e) {}
-            }
-
-            badge.innerText = "Proyectando";
-
-            if (!useVideoAudioFallback) {
-                const v1 = document.getElementById('myMedia1');
-                const v2 = document.getElementById('myMedia2');
-                if (v1) { v1.pause(); v1.removeAttribute('src'); v1.dataset.loadedUrl = ''; v1.load(); }
-                if (v2) { v2.pause(); v2.removeAttribute('src'); v2.dataset.loadedUrl = ''; v2.load(); }
-            }
-
-            abrirVentanasPantallasExtra();
-            setTimeout(enviarEstadoProyeccion, 250);
-        } else {
-            document.body.classList.remove('projecting-external');
-            cerrarVentanaProyeccion();
-            salirFullPantallaPrincipal();
-            badge.innerText = "Pantalla única";
-            await restaurarVideoLocalSiEstabaPausado();
-        }
-    }
 
             salirFullPantallaPrincipal();
 
@@ -7363,7 +7279,7 @@
 
             // 2. Asegurar permiso de Window Management para obtener el objeto Screen destino
             if (displaysList.length === 0 && 'getScreenDetails' in window) {
-            await detectarPantallas(true);
+                await detectarPantallas(true);
             }
 
             const screenIdx = parseInt(select.value, 10);
