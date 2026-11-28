@@ -7120,6 +7120,7 @@ function stopHymn() {
     let activeNativeProjIdx = 1;
     let currentNativeProjUrl = '';
     let nativeProjectionActive = false;
+    let presentationConnection = null;
 
     function getActiveNativeProjVideo() {
         return document.getElementById(activeNativeProjIdx === 1 ? 'nativeProjVideo1' : 'nativeProjVideo2');
@@ -7146,6 +7147,8 @@ function stopHymn() {
                 let swapped = false;
 
                 nextV.muted = true;
+                nextV.defaultMuted = true;
+                nextV.volume = 0;
                 nextV.src = data.url;
                 nextV.playbackRate = rate;
                 nextV.load();
@@ -7203,12 +7206,41 @@ function stopHymn() {
         }
     }
 
-    function enviarEstadoProyeccion() {
+    function transmitirAProyector(payload) {
+        if (!payload) return;
+        try {
+            syncChannel.postMessage(payload);
+        } catch (e) {}
+
+        if (presentationConnection && presentationConnection.state === 'connected') {
+            try {
+                presentationConnection.send(JSON.stringify(payload));
+            } catch (e) {}
+        }
+    }
+
+    // Responder automáticamente cuando la ventana proyectora termine de cargar
+    syncChannel.onmessage = (event) => {
+        const data = event.data;
+        if (!data) return;
+        if (data.type === 'PROJECTOR_READY') {
+            enviarEstadoProyeccion();
+        }
+    };
+
+    async function enviarEstadoProyeccion() {
         const isSecondScreen = document.getElementById('secondaryScreenCheckbox').checked;
-        if (!isSecondScreen || esPantallaPrincipalSeleccionada() || noHayMasPantallas()) return;
+        if (!isSecondScreen || esPantallaPrincipalSeleccionada()) return;
 
         const engine = getPrimaryAudioEngine();
-        const urlToProject = obtenerUrlActivaParaProyeccion();
+        let urlToProject = obtenerUrlActivaParaProyeccion();
+
+        // Si el enlace es blob: local, obtener la URL remota para que la ventana de presentación externa pueda cargarla
+        if (urlToProject && urlToProject.startsWith('blob:') && currentHimno) {
+            const isInst = document.getElementById('instrumentalCheckbox').checked;
+            const remoteUrl = await resolverUrlHimnoValida(currentHimno, isInst);
+            if (remoteUrl) urlToProject = remoteUrl;
+        }
 
         const payload = (currentHimno && urlToProject)
             ? {
@@ -7220,10 +7252,8 @@ function stopHymn() {
             }
             : { type: 'STOP' };
 
-        syncChannel.postMessage(payload);
+        transmitirAProyector(payload);
     }
-
-let presentationConnection = null;
 
     function cerrarVentanaProyeccion() {
         nativeProjectionActive = false;
@@ -7246,6 +7276,28 @@ let presentationConnection = null;
         }
         cerrarVentanasPantallasExtra();
         projectionWindow = null;
+    }
+
+    async function restaurarVideoLocalSiEstabaPausado() {
+        if (!currentHimno || !currentActivePlayUrl || useVideoAudioFallback || document.hidden) return;
+        const activeVid = getActiveVideo();
+        if (!activeVid) return;
+
+        configurarVideoSilencioso(activeVid);
+        activeVid.dataset.loadedUrl = currentActivePlayUrl;
+        activeVid.src = currentActivePlayUrl;
+        activeVid.playbackRate = currentSpeed;
+        activeVid.load();
+
+        activeVid.onloadeddata = () => {
+            activeVid.onloadeddata = null;
+            if (!isNaN(masterAudio.currentTime) && masterAudio.currentTime > 0.05) {
+                try { activeVid.currentTime = masterAudio.currentTime; } catch (e) {}
+            }
+            if (!isUserPaused && !masterAudio.paused) {
+                activeVid.play().catch(() => {});
+            }
+        };
     }
 
     async function actualizarModoProyeccion() {
@@ -7295,18 +7347,25 @@ let presentationConnection = null;
                 try {
                     const request = new PresentationRequest([projectorUrl.toString()]);
                     presentationConnection = await request.start();
+                    presentationConnection.onconnect = () => {
+                        enviarEstadoProyeccion();
+                        setTimeout(enviarEstadoProyeccion, 350);
+                    };
                     presentationConnection.onterminate = () => {
                         presentationConnection = null;
                         if (checkbox.checked) {
                             checkbox.checked = false;
                             document.body.classList.remove('projecting-external');
                             badge.innerText = "Pantalla única";
+                            restaurarVideoLocalSiEstabaPausado();
                         }
                     };
                     nativeProjectionActive = true;
                     badge.innerText = "Proyectando";
-                    enviarEstadoProyeccion();
-                    setTimeout(enviarEstadoProyeccion, 350);
+                    if (presentationConnection.state === 'connected') {
+                        enviarEstadoProyeccion();
+                        setTimeout(enviarEstadoProyeccion, 350);
+                    }
                     return;
                 } catch (err) {
                     presentationConnection = null;
@@ -8553,23 +8612,7 @@ let presentationConnection = null;
 
     window.onload = async () => {
     const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('obs') === '1' || urlParams.get('projector') === '1') {
-            document.body.classList.add('obs-browser-source');
-            const pv1 = document.getElementById('nativeProjVideo1');
-            const pv2 = document.getElementById('nativeProjVideo2');
-            if (pv1) { pv1.muted = true; pv1.defaultMuted = true; pv1.volume = 0; }
-            if (pv2) { pv2.muted = true; pv2.defaultMuted = true; pv2.volume = 0; }
-
-            syncChannel.onmessage = (e) => {
-                if (!e.data) return;
-                if (e.data.type === 'CLOSE') {
-                    window.close();
-                    return;
-                }
-                if (e.data.type) actualizarStageProyeccionNativa(e.data);
-            };
-
-            if (urlParams.get('projector') === '1') {
+if (urlParams.get('projector') === '1') {
                 const enterProjFs = () => {
                     if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
                         document.documentElement.requestFullscreen().catch(() => {});
@@ -8577,6 +8620,22 @@ let presentationConnection = null;
                 };
                 enterProjFs();
                 document.body.addEventListener('click', enterProjFs);
+
+                if (navigator.presentation && navigator.presentation.receiver) {
+                    navigator.presentation.receiver.connectionList.then((list) => {
+                        const bindConn = (conn) => {
+                            conn.onmessage = (ev) => {
+                                try {
+                                    const msg = JSON.parse(ev.data);
+                                    if (msg && msg.type) actualizarStageProyeccionNativa(msg);
+                                } catch (e) {}
+                            };
+                        };
+                        list.connections.forEach(bindConn);
+                        list.onconnectionavailable = (ev) => bindConn(ev.connection);
+                    }).catch(() => {});
+                }
+
                 syncChannel.postMessage({ type: 'PROJECTOR_READY' });
                 return;
             }
