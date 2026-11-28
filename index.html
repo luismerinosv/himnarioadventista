@@ -6918,7 +6918,7 @@
         }
     }
 
-    function stopHymn() {
+function stopHymn() {
         currentPlayRequestId++;
         isUserPaused = true;
         cancelarRampaVolumen();
@@ -6959,13 +6959,21 @@
         }
 
         enviarMensajeVideoAOBS({ type: 'STOP' });
-        
-        if (document.getElementById('secondaryScreenCheckbox').checked && !esPantallaPrincipalSeleccionada() && !noHayMasPantallas()) {
-            syncChannel.postMessage({ type: 'STOP' });
+
+        // Cerrar ventana de segunda pantalla y desmarcar proyección al detener
+        const checkbox = document.getElementById('secondaryScreenCheckbox');
+        const badge = document.getElementById('projectionStatusBadge');
+        if (checkbox && checkbox.checked) {
+            checkbox.checked = false;
         }
+        document.body.classList.remove('projecting-external');
+        cerrarVentanaProyeccion();
+        salirFullPantallaPrincipal();
+        if (badge) badge.innerText = "Pantalla única";
 
         renderList(getFilteredList());
     }
+    
     function handleMediaEnded() {
         if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
             const qIdx = colaReproduccionNums.indexOf(currentHimno.num);
@@ -7252,9 +7260,49 @@ async function actualizarModoProyeccion() {
                 return;
             }
 
-            salirFullPantallaPrincipal();
+            // 1. Calcular coordenadas antes de cualquier await para no perder el gesto del usuario
+            const screenIdx = parseInt(select.value, 10);
+            const targetScr = (!isNaN(screenIdx) && displaysList[screenIdx])
+                ? displaysList[screenIdx]
+                : displaysList.find(s => !s.isPrimary);
 
-            // 1. Mantener la ventana principal normal mostrando solo la portada y los controles
+            const left = targetScr ? targetScr.left : window.screen.availWidth;
+            const top = targetScr ? targetScr.top : 0;
+            const width = targetScr ? targetScr.width : window.screen.width;
+            const height = targetScr ? targetScr.height : window.screen.height;
+
+            // 2. Abrir o posicionar la ventana secundaria de inmediato dentro del clic
+            if (!projectionWindow || projectionWindow.closed) {
+                const features = `popup=yes,fullscreen=yes,menubar=no,toolbar=no,location=no,status=no,scrollbars=no,left=${left},top=${top},width=${width},height=${height}`;
+                projectionWindow = window.open('', 'HimnarioProyeccionPrincipal', features);
+                if (!projectionWindow) {
+                    alert("El navegador bloqueó la ventana de proyección. Permite las ventanas emergentes (popups) para este sitio.");
+                    checkbox.checked = false;
+                    document.body.classList.remove('projecting-external');
+                    badge.innerText = "Pantalla única";
+                    await restaurarVideoLocalSiEstabaPausado();
+                    return;
+                }
+                projectionWindow.document.open();
+                projectionWindow.document.write(projectionHtmlContent);
+                projectionWindow.document.close();
+            }
+
+            try {
+                projectionWindow.moveTo(left, top);
+                projectionWindow.resizeTo(width, height);
+                projectionWindow.focus();
+                const projDocEl = projectionWindow.document.documentElement;
+                if (projDocEl && projDocEl.requestFullscreen && !projectionWindow.document.fullscreenElement) {
+                    projDocEl.requestFullscreen(targetScr ? { screen: targetScr } : undefined).then(() => {
+                        const promptBtn = projectionWindow.document.getElementById('fsPrompt');
+                        if (promptBtn) promptBtn.style.display = 'none';
+                    }).catch(() => {});
+                }
+            } catch (e) {}
+
+            // 3. Mantener la ventana principal normal mostrando solo la portada y los controles
+            salirFullPantallaPrincipal();
             document.body.classList.add('projecting-external');
             if (currentHimno) {
                 document.body.classList.add('has-active-hymn');
@@ -7270,7 +7318,6 @@ async function actualizarModoProyeccion() {
                 if (poster) poster.style.display = 'flex';
             }
 
-            // Detener el video en la pantalla principal para mostrar solo la portada
             if (!useVideoAudioFallback) {
                 const v1 = document.getElementById('myMedia1');
                 const v2 = document.getElementById('myMedia2');
@@ -7278,61 +7325,27 @@ async function actualizarModoProyeccion() {
                 if (v2) { v2.pause(); v2.removeAttribute('src'); v2.dataset.loadedUrl = ''; v2.load(); }
             }
 
-            // 2. Obtener coordenadas del monitor secundario (sin perder el gesto de clic si ya están cargadas)
-            if (displaysList.length === 0 && 'getScreenDetails' in window) {
-                await detectarPantallas(true);
-            }
-
-            const screenIdx = parseInt(select.value, 10);
-            const targetScr = (!isNaN(screenIdx) && displaysList[screenIdx])
-                ? displaysList[screenIdx]
-                : displaysList.find(s => !s.isPrimary);
-
-            const left = targetScr ? targetScr.availLeft : window.screen.availWidth;
-            const top = targetScr ? targetScr.availTop : 0;
-            const width = targetScr ? targetScr.availWidth : window.screen.availWidth;
-            const height = targetScr ? targetScr.availHeight : window.screen.availHeight;
-
-            // 3. Abrir o reutilizar la ventana en el monitor secundario
-            if (!projectionWindow || projectionWindow.closed) {
-                const features = `popup=yes,left=${left},top=${top},width=${width},height=${height}`;
-                projectionWindow = window.open('', 'HimnarioProyeccionPrincipal', features);
-                if (!projectionWindow) {
-                    alert("El navegador bloqueó la ventana de proyección. Permite las ventanas emergentes (popups) para este sitio.");
-                    checkbox.checked = false;
-                    document.body.classList.remove('projecting-external');
-                    badge.innerText = "Pantalla única";
-                    await restaurarVideoLocalSiEstabaPausado();
-                    return;
-                }
-                projectionWindow.document.open();
-                projectionWindow.document.write(projectionHtmlContent);
-                projectionWindow.document.close();
-            } else if (targetScr) {
-                try {
-                    projectionWindow.moveTo(left, top);
-                    projectionWindow.resizeTo(width, height);
-                } catch (e) {}
-            }
-
-            // 4. Activar pantalla completa real (sin bordes ni barra de título) en la segunda ventana
-            try {
-                const projDocEl = projectionWindow.document.documentElement;
-                if (projDocEl && projDocEl.requestFullscreen) {
-                    await projDocEl.requestFullscreen(targetScr ? { screen: targetScr } : undefined);
-                    const promptBtn = projectionWindow.document.getElementById('fsPrompt');
-                    if (promptBtn) promptBtn.style.display = 'none';
-                }
-            } catch (e) {}
-
             nativeProjectionActive = true;
             badge.innerText = "Proyectando";
             abrirVentanasPantallasExtra();
 
-            // 5. Enviar el estado actual del himno inmediatamente y reintentar al terminar de cargar
+            // 4. Enviar himno actual inmediatamente y reintentar tras cargar el DOM de la ventana
             enviarEstadoProyeccion();
-            setTimeout(enviarEstadoProyeccion, 300);
-            setTimeout(enviarEstadoProyeccion, 800);
+            setTimeout(enviarEstadoProyeccion, 250);
+            setTimeout(enviarEstadoProyeccion, 750);
+
+            // Actualizar lista de pantallas en segundo plano si aún no se había pedido permiso
+            if (displaysList.length === 0 && 'getScreenDetails' in window) {
+                detectarPantallas(true).then(() => {
+                    const updatedScr = displaysList.find(s => !s.isPrimary);
+                    if (updatedScr && projectionWindow && !projectionWindow.closed) {
+                        try {
+                            projectionWindow.moveTo(updatedScr.left, updatedScr.top);
+                            projectionWindow.resizeTo(updatedScr.width, updatedScr.height);
+                        } catch (e) {}
+                    }
+                }).catch(() => {});
+            }
         } else {
             document.body.classList.remove('projecting-external');
             cerrarVentanaProyeccion();
