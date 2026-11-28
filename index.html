@@ -6527,15 +6527,21 @@
         }
     });
 
-/* --- REPRODUCCIÓN --- */
+    /* --- REPRODUCCIÓN --- */
     async function reproducirHimno(h, autoPlay = true, preserveQueue = false) {
+        const isInstCheck = document.getElementById('instrumentalCheckbox').checked;
+        if (!navigator.onLine && !estaHimnoGuardadoEnLocal(h, isInstCheck)) {
+            mostrarToast(`Sin internet: el himno ${parseInt(h.num, 10)} no está descargado`);
+            return;
+        }
+
         const requestId = ++currentPlayRequestId;
         isUserPaused = !autoPlay;
 
         if (!preserveQueue) {
             limpiarColaDeLista();
         }
-
+        
         if (!masterAudioUnlocked && autoPlay) {
             masterAudioUnlocked = true;
             try {
@@ -6990,26 +6996,45 @@
     }
 
     function nextHymn() {
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
+        const disponibleOffline = (h) => navigator.onLine || estaHimnoGuardadoEnLocal(h, isInst);
+
         if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
             const qIdx = colaReproduccionNums.indexOf(currentHimno.num);
-            if (qIdx !== -1 && qIdx + 1 < colaReproduccionNums.length) {
-                const nextH = himnosList.find(h => h.num === colaReproduccionNums[qIdx + 1]);
-                if (nextH) { reproducirHimno(nextH, true, true); return; }
-            } else if (repetirListaActiva && colaReproduccionNums.length > 0) {
-                const firstH = himnosList.find(h => h.num === colaReproduccionNums[0]);
-                if (firstH) { reproducirHimno(firstH, true, true); return; }
+            if (qIdx !== -1) {
+                for (let i = qIdx + 1; i < colaReproduccionNums.length; i++) {
+                    const nextH = himnosList.find(h => h.num === colaReproduccionNums[i]);
+                    if (nextH && disponibleOffline(nextH)) {
+                        reproducirHimno(nextH, true, true);
+                        return;
+                    }
+                }
+            }
+            if (repetirListaActiva && colaReproduccionNums.length > 0) {
+                for (let i = 0; i < colaReproduccionNums.length; i++) {
+                    const firstH = himnosList.find(h => h.num === colaReproduccionNums[i]);
+                    if (firstH && disponibleOffline(firstH)) {
+                        reproducirHimno(firstH, true, true);
+                        return;
+                    }
+                }
             }
         }
-        const baseList = (vistaListaActual !== 'all') ? obtenerHimnosDeVista(vistaListaActual) : himnosList;
-        if (baseList.length === 0) return;
 
-        if (!currentHimno) {
-            reproducirHimno(baseList[0], true);
+        const baseList = (vistaListaActual !== 'all') ? obtenerHimnosDeVista(vistaListaActual) : himnosList;
+        const elegibles = baseList.filter(disponibleOffline);
+        if (elegibles.length === 0) {
+            if (!navigator.onLine) mostrarToast('Sin internet: no hay himnos descargados en este modo');
             return;
         }
-        const pos = baseList.findIndex(item => item.num === currentHimno.num);
-        const nextPos = (pos !== -1 && pos + 1 < baseList.length) ? pos + 1 : 0;
-        reproducirHimno(baseList[nextPos], true);
+
+        if (!currentHimno) {
+            reproducirHimno(elegibles[0], true);
+            return;
+        }
+        const pos = elegibles.findIndex(item => item.num === currentHimno.num);
+        const nextPos = (pos !== -1 && pos + 1 < elegibles.length) ? pos + 1 : 0;
+        reproducirHimno(elegibles[nextPos], true);
     }
 
     function cambiarModoContinuo() {
