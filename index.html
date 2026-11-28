@@ -2654,8 +2654,8 @@
                     <div id="multiScreenCheckboxes" style="display:flex; flex-direction:column; gap:6px; font-size:0.8rem;"></div>
                 </div>
 
-                <!-- BOTÓN INTEGRACIÓN OBS STUDIO (Se muestra solo si OBS está abierto) -->
-                <div id="obsControlGroup" style="display:none; align-items:center; gap:5px; background:rgba(255,255,255,0.06); padding:2px 7px; border-radius:7px; border:1px solid rgba(224,185,130,0.22);">
+                <!-- BOTÓN INTEGRACIÓN OBS STUDIO -->
+                <div id="obsControlGroup" style="display:inline-flex; align-items:center; gap:5px; background:rgba(255,255,255,0.06); padding:2px 7px; border-radius:7px; border:1px solid rgba(224,185,130,0.22);">
                     <button id="obsConnectBtn" type="button" onclick="toggleConexionOBS()" style="background:transparent; color:var(--text-primary); border:none; font-size:0.75rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:5px; padding:2px 4px;">
                         <span id="obsStatusDot" style="width:7px; height:7px; border-radius:50%; background:#888; display:inline-block;"></span>
                         <span id="obsBtnLabel">Enviar a OBS</span>
@@ -5561,9 +5561,9 @@
 
         const ts = Date.now();
         const urlsTitulos = [
+            `titulos.json?v=${ts}`,
             `${CLOUDFLARE_R2_URL}/titulos.json?v=${ts}`,
-            `${CLOUDFLARE_R2_URL}/titulos.json`,
-            `titulos.json?v=${ts}`
+            `${CLOUDFLARE_R2_URL}/titulos.json`
         ];
 
         for (const urlTitulos of urlsTitulos) {
@@ -8457,21 +8457,8 @@
 
     function detectarOBSAutomaticamente() {
         if (window.location.search.includes('obs=1')) return;
-        const comprobar = () => {
-            if (obsConnected) return;
-            try {
-                const probe = new WebSocket(OBS_WS_URL);
-                probe.onopen = () => {
-                    probe.close();
-                    actualizarUIOBS('disponible');
-                };
-                probe.onerror = () => {
-                    actualizarUIOBS('oculto');
-                };
-            } catch (e) {}
-        };
-        comprobar();
-        obsProbeTimer = setInterval(comprobar, 8000);
+        const esEscritorio = !(/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+        actualizarUIOBS(esEscritorio ? 'disponible' : 'oculto');
     }
     window.addEventListener('load', detectarOBSAutomaticamente);
     
