@@ -3037,9 +3037,15 @@
                 </div>
             </div>
 
-            <button class="btn-share-native" onclick="compartirNativo()">
-                Compartir enlace
-            </button>
+<div style="display:flex; gap:8px;">
+                <button class="btn-share-native" style="flex:1; background:#1877F2; color:#fff;" onclick="compartirEnFacebook()">
+                    Facebook
+                </button>
+                <button class="btn-share-native" style="flex:1;" onclick="compartirNativo()">
+                    Otras apps / WhatsApp
+                </button>
+            </div>
+            <div class="share-note">El texto con el título, modo y <strong>#adventistassv</strong> se copia automáticamente por si deseas pegarlo (Ctrl+V).</div>
             <div class="share-note">Al compartir, el título y <strong>#adventistassv</strong> también se copian por si deseas pegarlos en Facebook.</div>
         </div>
     </div>
@@ -6292,10 +6298,29 @@
         });
     }
 
+   async function compartirEnFacebook() {
+        const urlInput = document.getElementById('shareUrlInput');
+        let shareUrl = urlInput.value;
+        if (!shareUrl || shareUrl.startsWith("Acortando") || shareUrl.startsWith("Generando")) {
+            shareUrl = obtenerUrlConPortadaWorker(currentShareType);
+        }
+
+        const shareText = obtenerTextoCompartir().replace(/\n/g, ' ');
+
+        try {
+            await navigator.clipboard.writeText(shareText);
+        } catch (err) {}
+
+        const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(shareText)}`;
+        window.open(fbUrl, '_blank', 'noopener,noreferrer,width=620,height=560');
+        mostrarToast("Texto copiado (Ctrl+V si Facebook lo pide)");
+        cerrarModalCompartir();
+    }
+
     async function compartirNativo() {
         const urlInput = document.getElementById('shareUrlInput');
         let shareUrl = urlInput.value;
-        if (!shareUrl || shareUrl.startsWith("Acortando")) {
+        if (!shareUrl || shareUrl.startsWith("Acortando") || shareUrl.startsWith("Generando")) {
             shareUrl = obtenerUrlConPortadaWorker(currentShareType);
         }
 
@@ -6319,6 +6344,7 @@
             mostrarToast("Enlace y texto #adventistassv copiados");
         }
     }
+    
     /* --- CARGA INICIAL --- */
     let activeMediaElement = 1;
     function getActiveVideo() {
