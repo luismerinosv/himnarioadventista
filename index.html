@@ -7234,7 +7234,7 @@
         }
     };
 
-    async function actualizarModoProyeccion() {
+async function actualizarModoProyeccion() {
         const checkbox = document.getElementById('secondaryScreenCheckbox');
         const badge = document.getElementById('projectionStatusBadge');
         const select = document.getElementById('screenSelect');
@@ -7270,7 +7270,7 @@
                 if (poster) poster.style.display = 'flex';
             }
 
-            // Detener el video en la pantalla principal para ahorrar recursos y mostrar solo portada
+            // Detener el video en la pantalla principal para mostrar solo la portada
             if (!useVideoAudioFallback) {
                 const v1 = document.getElementById('myMedia1');
                 const v2 = document.getElementById('myMedia2');
@@ -7278,7 +7278,7 @@
                 if (v2) { v2.pause(); v2.removeAttribute('src'); v2.dataset.loadedUrl = ''; v2.load(); }
             }
 
-            // 2. Detectar coordenadas exactas del monitor secundario si están disponibles
+            // 2. Obtener coordenadas del monitor secundario (sin perder el gesto de clic si ya están cargadas)
             if (displaysList.length === 0 && 'getScreenDetails' in window) {
                 await detectarPantallas(true);
             }
@@ -7293,7 +7293,7 @@
             const width = targetScr ? targetScr.availWidth : window.screen.availWidth;
             const height = targetScr ? targetScr.availHeight : window.screen.availHeight;
 
-            // 3. Abrir o reutilizar ventana independiente en el monitor secundario
+            // 3. Abrir o reutilizar la ventana en el monitor secundario
             if (!projectionWindow || projectionWindow.closed) {
                 const features = `popup=yes,left=${left},top=${top},width=${width},height=${height}`;
                 projectionWindow = window.open('', 'HimnarioProyeccionPrincipal', features);
@@ -7315,11 +7315,21 @@
                 } catch (e) {}
             }
 
+            // 4. Activar pantalla completa real (sin bordes ni barra de título) en la segunda ventana
+            try {
+                const projDocEl = projectionWindow.document.documentElement;
+                if (projDocEl && projDocEl.requestFullscreen) {
+                    await projDocEl.requestFullscreen(targetScr ? { screen: targetScr } : undefined);
+                    const promptBtn = projectionWindow.document.getElementById('fsPrompt');
+                    if (promptBtn) promptBtn.style.display = 'none';
+                }
+            } catch (e) {}
+
             nativeProjectionActive = true;
             badge.innerText = "Proyectando";
             abrirVentanasPantallasExtra();
 
-            // Enviar estado inmediato y reintentar brevemente por si la ventana estaba terminando de montar su script
+            // 5. Enviar el estado actual del himno inmediatamente y reintentar al terminar de cargar
             enviarEstadoProyeccion();
             setTimeout(enviarEstadoProyeccion, 300);
             setTimeout(enviarEstadoProyeccion, 800);
