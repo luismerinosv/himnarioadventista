@@ -2500,6 +2500,12 @@
             visibility: visible !important;
             z-index: 10 !important;
         }
+        body.projecting-external .video-section {
+            display: flex !important;
+        }
+        body.projecting-external #soloAudioCoverBox {
+            z-index: 8 !important;
+        }
         .playlist-item.selected:not(.active) {
             background: rgba(216, 144, 62, 0.14);
             border-left: 3px solid var(--accent-gold);
@@ -7072,7 +7078,7 @@
         }
     }
 
-    /* --- PROYECCIÓN NATIVA EN SEGUNDA PANTALLA (SIN POPUP NI BARRA DE TÍTULO) --- */
+/* --- PROYECCIÓN EN SEGUNDA PANTALLA (PRINCIPAL CON PORTADA + CONTROLES / SEGUNDA CON HIMNO) --- */
     let activeNativeProjIdx = 1;
     let currentNativeProjUrl = '';
     let nativeProjectionActive = false;
@@ -7176,7 +7182,6 @@
             }
             : { type: 'STOP' };
 
-        actualizarStageProyeccionNativa(payload);
         syncChannel.postMessage(payload);
     }
 
@@ -7184,16 +7189,15 @@
         nativeProjectionActive = false;
         const stage = document.getElementById('nativeProjectionStage');
         if (stage) {
-            if (document.fullscreenElement === stage && document.exitFullscreen) {
-                document.exitFullscreen().catch(() => {});
-            }
             stage.style.display = 'none';
         }
         actualizarStageProyeccionNativa({ type: 'STOP' });
 
         if (projectionWindow && !projectionWindow.closed) {
-            syncChannel.postMessage({ type: 'CLOSE' });
-            projectionWindow.close();
+            try {
+                syncChannel.postMessage({ type: 'CLOSE' });
+                projectionWindow.close();
+            } catch (e) {}
         }
         cerrarVentanasPantallasExtra();
         projectionWindow = null;
@@ -7223,6 +7227,13 @@
         }
     }
 
+    // Responder automáticamente cuando la ventana de proyección termine de cargar
+    syncChannel.onmessage = (event) => {
+        if (event.data && event.data.type === 'PROJECTOR_READY') {
+            enviarEstadoProyeccion();
+        }
+    };
+
     async function actualizarModoProyeccion() {
         const checkbox = document.getElementById('secondaryScreenCheckbox');
         const badge = document.getElementById('projectionStatusBadge');
@@ -7243,7 +7254,7 @@
 
             salirFullPantallaPrincipal();
 
-            // 1. Mostrar portada del himno en la pantalla principal (igual que "Solo audio")
+            // 1. Mantener la ventana principal normal mostrando solo la portada y los controles
             document.body.classList.add('projecting-external');
             if (currentHimno) {
                 document.body.classList.add('has-active-hymn');
@@ -7259,7 +7270,15 @@
                 if (poster) poster.style.display = 'flex';
             }
 
-            // 2. Asegurar permiso de Window Management para obtener el objeto Screen destino
+            // Detener el video en la pantalla principal para ahorrar recursos y mostrar solo portada
+            if (!useVideoAudioFallback) {
+                const v1 = document.getElementById('myMedia1');
+                const v2 = document.getElementById('myMedia2');
+                if (v1) { v1.pause(); v1.removeAttribute('src'); v1.dataset.loadedUrl = ''; v1.load(); }
+                if (v2) { v2.pause(); v2.removeAttribute('src'); v2.dataset.loadedUrl = ''; v2.load(); }
+            }
+
+            // 2. Detectar coordenadas exactas del monitor secundario si están disponibles
             if (displaysList.length === 0 && 'getScreenDetails' in window) {
                 await detectarPantallas(true);
             }
@@ -7269,37 +7288,41 @@
                 ? displaysList[screenIdx]
                 : displaysList.find(s => !s.isPrimary);
 
-            const stage = document.getElementById('nativeProjectionStage');
+            const left = targetScr ? targetScr.availLeft : window.screen.availWidth;
+            const top = targetScr ? targetScr.availTop : 0;
+            const width = targetScr ? targetScr.availWidth : window.screen.availWidth;
+            const height = targetScr ? targetScr.availHeight : window.screen.availHeight;
 
-            // 3. Proyectar en pantalla completa nativa (sin ventana popup ni barra de título)
-            if (targetScr && stage && stage.requestFullscreen) {
-                try {
-                    stage.style.display = 'flex';
-                    await stage.requestFullscreen({ screen: targetScr });
-                    nativeProjectionActive = true;
-                    badge.innerText = "Proyectando";
-
-                    if (!useVideoAudioFallback) {
-                        const v1 = document.getElementById('myMedia1');
-                        const v2 = document.getElementById('myMedia2');
-                        if (v1) { v1.pause(); v1.removeAttribute('src'); v1.dataset.loadedUrl = ''; v1.load(); }
-                        if (v2) { v2.pause(); v2.removeAttribute('src'); v2.dataset.loadedUrl = ''; v2.load(); }
-                    }
-                    abrirVentanasPantallasExtra();
-                    enviarEstadoProyeccion();
+            // 3. Abrir o reutilizar ventana independiente en el monitor secundario
+            if (!projectionWindow || projectionWindow.closed) {
+                const features = `popup=yes,left=${left},top=${top},width=${width},height=${height}`;
+                projectionWindow = window.open('', 'HimnarioProyeccionPrincipal', features);
+                if (!projectionWindow) {
+                    alert("El navegador bloqueó la ventana de proyección. Permite las ventanas emergentes (popups) para este sitio.");
+                    checkbox.checked = false;
+                    document.body.classList.remove('projecting-external');
+                    badge.innerText = "Pantalla única";
+                    await restaurarVideoLocalSiEstabaPausado();
                     return;
-                } catch (err) {
-                    stage.style.display = 'none';
-                    nativeProjectionActive = false;
                 }
+                projectionWindow.document.open();
+                projectionWindow.document.write(projectionHtmlContent);
+                projectionWindow.document.close();
+            } else if (targetScr) {
+                try {
+                    projectionWindow.moveTo(left, top);
+                    projectionWindow.resizeTo(width, height);
+                } catch (e) {}
             }
 
-            // Respaldo si el navegador no soporta requestFullscreen({ screen })
-            alert("Tu navegador no permitió la pantalla completa nativa en el monitor secundario. Verifica el permiso 'Administración de ventanas' en el candado de la barra de direcciones.");
-            checkbox.checked = false;
-            document.body.classList.remove('projecting-external');
-            badge.innerText = "Pantalla única";
-            await restaurarVideoLocalSiEstabaPausado();
+            nativeProjectionActive = true;
+            badge.innerText = "Proyectando";
+            abrirVentanasPantallasExtra();
+
+            // Enviar estado inmediato y reintentar brevemente por si la ventana estaba terminando de montar su script
+            enviarEstadoProyeccion();
+            setTimeout(enviarEstadoProyeccion, 300);
+            setTimeout(enviarEstadoProyeccion, 800);
         } else {
             document.body.classList.remove('projecting-external');
             cerrarVentanaProyeccion();
