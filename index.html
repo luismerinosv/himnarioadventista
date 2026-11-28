@@ -6128,11 +6128,11 @@
         if (twDesc) twDesc.setAttribute('content', desc);
     }
 
-    function obtenerUrlLargaParaTipo(type) {
+    function obtenerUrlConPortadaWorker(type) {
         const isInst = document.getElementById('instrumentalCheckbox').checked;
 
         if (type === 'hymn' && currentHimno) {
-            const urlObj = new URL(`${GITHUB_PAGES_BASE}/`);
+            const urlObj = new URL(WORKER_URL);
             urlObj.searchParams.set('h', parseInt(currentHimno.num, 10));
             if (isInst) urlObj.searchParams.set('m', '1');
             return urlObj.toString();
@@ -6141,7 +6141,7 @@
         if (type === 'playlist') {
             const items = obtenerHimnosDeVista(vistaListaActual);
             if (vistaListaActual !== 'all' && items.length > 0) {
-                const urlObj = new URL(`${GITHUB_PAGES_BASE}/`);
+                const urlObj = new URL(WORKER_URL);
                 const nombre = obtenerNombreVista(vistaListaActual);
                 const nums = items.map(h => parseInt(h.num, 10)).join(',');
                 urlObj.searchParams.set('pl', nombre);
@@ -6151,12 +6151,12 @@
             }
         }
 
-        return `${GITHUB_PAGES_BASE}/`;
+        return WORKER_URL;
     }
 
-    async function solicitarEnlaceAcortado(longUrl, hymnObj = null, isInst = false) {
+    async function solicitarEnlaceAcortado(workerUrl, hymnObj = null, isInst = false) {
         try {
-            const payload = { url: longUrl };
+            const payload = { url: workerUrl };
             if (hymnObj) {
                 payload.hymn = parseInt(hymnObj.num, 10);
                 payload.title = hymnObj.title || '';
@@ -6169,12 +6169,14 @@
             });
             if (res.ok) {
                 const data = await res.json();
-                if (data && data.shortUrl) return data.shortUrl;
+                if (data && data.shortUrl && data.shortUrl.includes('workers.dev')) {
+                    return data.shortUrl;
+                }
             }
         } catch (err) {
             console.warn("No se pudo acortar el enlace desde Worker:", err);
         }
-        return longUrl;
+        return workerUrl;
     }
 
     async function compartirApp() {
@@ -6211,16 +6213,18 @@
         tabMain.classList.toggle('active', type === 'main');
 
         if (type === 'hymn' && currentHimno) {
+            const numSimple = parseInt(currentHimno.num, 10);
+            const tituloHimno = currentHimno.title ? `Himno ${numSimple}: ${currentHimno.title}` : `Himno ${numSimple}`;
             const modoTxt = isInst ? 'Instrumental' : 'Cantado';
-            previewTitle.innerText = formatearTituloHimnoHeader(currentHimno);
+            previewTitle.innerText = tituloHimno;
             previewSubtitle.innerText = `Modo: ${modoTxt} • Himnario Adventista`;
 
             if (currentShortHymnUrl) {
                 urlInput.value = currentShortHymnUrl;
             } else {
-                urlInput.value = "Acortando enlace...";
-                const longUrl = obtenerUrlLargaParaTipo('hymn');
-                currentShortHymnUrl = await solicitarEnlaceAcortado(longUrl, currentHimno, isInst);
+                const directWorkerUrl = obtenerUrlConPortadaWorker('hymn');
+                urlInput.value = directWorkerUrl;
+                currentShortHymnUrl = await solicitarEnlaceAcortado(directWorkerUrl, currentHimno, isInst);
                 if (currentShareType === 'hymn') urlInput.value = currentShortHymnUrl;
             }
         } else if (type === 'playlist') {
@@ -6233,9 +6237,9 @@
             if (currentShortPlaylistUrl) {
                 urlInput.value = currentShortPlaylistUrl;
             } else {
-                urlInput.value = "Acortando enlace...";
-                const longUrl = obtenerUrlLargaParaTipo('playlist');
-                currentShortPlaylistUrl = await solicitarEnlaceAcortado(longUrl, null, isInst);
+                const directWorkerUrl = obtenerUrlConPortadaWorker('playlist');
+                urlInput.value = directWorkerUrl;
+                currentShortPlaylistUrl = await solicitarEnlaceAcortado(directWorkerUrl, null, isInst);
                 if (currentShareType === 'playlist') urlInput.value = currentShortPlaylistUrl;
             }
         } else {
@@ -6245,9 +6249,9 @@
             if (currentShortMainUrl) {
                 urlInput.value = currentShortMainUrl;
             } else {
-                urlInput.value = "Acortando enlace...";
-                const longUrl = obtenerUrlLargaParaTipo('main');
-                currentShortMainUrl = await solicitarEnlaceAcortado(longUrl, null, false);
+                const directWorkerUrl = obtenerUrlConPortadaWorker('main');
+                urlInput.value = directWorkerUrl;
+                currentShortMainUrl = await solicitarEnlaceAcortado(directWorkerUrl, null, false);
                 if (currentShareType === 'main') urlInput.value = currentShortMainUrl;
             }
         }
@@ -6260,14 +6264,16 @@
     function obtenerTextoCompartir() {
         const isInst = document.getElementById('instrumentalCheckbox').checked;
         if (currentShareType === 'hymn' && currentHimno) {
-            const modoTxt = isInst ? ' (Instrumental)' : '';
-            return `${formatearTituloHimnoHeader(currentHimno)}${modoTxt} - Himnario Adventista #adventistassv`;
+            const numSimple = parseInt(currentHimno.num, 10);
+            const tituloHimno = currentHimno.title ? `Himno ${numSimple}: ${currentHimno.title}` : `Himno ${numSimple}`;
+            const modoTxt = isInst ? ' (Instrumental)' : ' (Cantado)';
+            return `${tituloHimno}${modoTxt}\n#adventistassv`;
         }
         if (currentShareType === 'playlist') {
             const nombre = obtenerNombreVista(vistaListaActual);
-            return `Lista de Himnos "${nombre}" - Himnario Adventista #adventistassv`;
+            return `Lista de Himnos "${nombre}" - Himnario Adventista\n#adventistassv`;
         }
-        return `Himnario Adventista en Línea - Colección completa de himnos #adventistassv`;
+        return `Himnario Adventista en Línea - Colección completa de himnos\n#adventistassv`;
     }
 
     function copiarEnlaceCompartir() {
@@ -6288,7 +6294,7 @@
         const urlInput = document.getElementById('shareUrlInput');
         let shareUrl = urlInput.value;
         if (!shareUrl || shareUrl.startsWith("Acortando")) {
-            shareUrl = obtenerUrlLargaParaTipo(currentShareType);
+            shareUrl = obtenerUrlConPortadaWorker(currentShareType);
         }
 
         const shareText = obtenerTextoCompartir();
@@ -6311,7 +6317,6 @@
             mostrarToast("Enlace y texto #adventistassv copiados");
         }
     }
-
     /* --- CARGA INICIAL --- */
     let activeMediaElement = 1;
     function getActiveVideo() {
