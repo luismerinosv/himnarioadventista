@@ -5594,25 +5594,6 @@
         }
 
         // Cargar mapas exactos de archivos Cantado e Instrumental (si existen en el proyecto)
-        const [resCantado, resInst] = await Promise.all([
-            fetch(`cantado_files.json?v=${ts}`).catch(() => null),
-            fetch(`instrumental_files.json?v=${ts}`).catch(() => null)
-        ]);
-
-        try {
-            if (resCantado && resCantado.ok) {
-                const cData = await resCantado.json();
-                if (cData && typeof cData === 'object') cantadoFilesMap = cData;
-            }
-        } catch (e) {}
-
-        try {
-            if (resInst && resInst.ok) {
-                const iData = await resInst.json();
-                if (iData && typeof iData === 'object') instrumentalFilesMap = iData;
-            }
-        } catch (e) {}
-
         himnosList.length = 0;
         for (let i = 1; i <= 613; i++) {
             const numStr = String(i).padStart(3, '0');
@@ -5627,6 +5608,7 @@
             });
         }
     }
+    
     function removeAccents(str) {
         return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     }
