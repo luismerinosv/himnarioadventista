@@ -8610,7 +8610,7 @@ function stopHymn() {
         });
     }
 
-    window.onload = async () => {
+    window.onload = async function() => {
     const urlParams = new URLSearchParams(window.location.search);
             if (urlParams.get('projector') === '1') {
                 const enterProjFs = () => {
