@@ -6769,7 +6769,7 @@
                                 capturarSiFaltaPortada();
                             }));
                         }
-
+                    };
                     nextVid.onloadeddata = completarCruceVisual;
                 }
             } else {
@@ -6783,7 +6783,7 @@
                 nextVid.src = playUrl;
                 nextVid.playbackRate = currentSpeed;
                 nextVid.load();
-
+           
                 nextVid.onloadeddata = () => {
                     if (yaIntercambiado || requestId !== currentPlayRequestId) return;
                     yaIntercambiado = true;
