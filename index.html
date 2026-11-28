@@ -7363,7 +7363,7 @@
 
             // 2. Asegurar permiso de Window Management para obtener el objeto Screen destino
             if (displaysList.length === 0 && 'getScreenDetails' in window) {
-                await detectarPantallas(true);
+            await detectarPantallas(true);
             }
 
             const screenIdx = parseInt(select.value, 10);
