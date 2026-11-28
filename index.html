@@ -7343,6 +7343,75 @@
         }
     }
 
+            salirFullPantallaPrincipal();
+
+            // 1. Mostrar portada del himno en la pantalla principal (igual que "Solo audio")
+            document.body.classList.add('projecting-external');
+            if (currentHimno) {
+                document.body.classList.add('has-active-hymn');
+                const poster = document.getElementById('posterOverlay');
+                if (poster) poster.style.display = 'none';
+                if (!hymnCoverCache.has(currentHimno.num)) {
+                    capturarFramePortadaDesdeVideo(currentHimno.num);
+                }
+                cargarPortadaHimno(currentHimno);
+            } else {
+                document.body.classList.remove('has-active-hymn');
+                const poster = document.getElementById('posterOverlay');
+                if (poster) poster.style.display = 'flex';
+            }
+
+            // 2. Asegurar permiso de Window Management para obtener el objeto Screen destino
+            if (displaysList.length === 0 && 'getScreenDetails' in window) {
+            await detectarPantallas(true);
+            }
+
+            const screenIdx = parseInt(select.value, 10);
+            const targetScr = (!isNaN(screenIdx) && displaysList[screenIdx])
+                ? displaysList[screenIdx]
+                : displaysList.find(s => !s.isPrimary);
+
+            const stage = document.getElementById('nativeProjectionStage');
+
+            // 3. Proyectar en pantalla completa nativa (sin ventana popup ni barra de título)
+            if (targetScr && stage && stage.requestFullscreen) {
+                try {
+                    stage.style.display = 'flex';
+                    await stage.requestFullscreen({ screen: targetScr });
+                    nativeProjectionActive = true;
+                    badge.innerText = "Proyectando";
+
+                    if (!useVideoAudioFallback) {
+                        const v1 = document.getElementById('myMedia1');
+                        const v2 = document.getElementById('myMedia2');
+                        if (v1) { v1.pause(); v1.removeAttribute('src'); v1.dataset.loadedUrl = ''; v1.load(); }
+                        if (v2) { v2.pause(); v2.removeAttribute('src'); v2.dataset.loadedUrl = ''; v2.load(); }
+                    }
+                    abrirVentanasPantallasExtra();
+                    enviarEstadoProyeccion();
+                    return;
+                } catch (err) {
+                    stage.style.display = 'none';
+                    nativeProjectionActive = false;
+                }
+            }
+
+            // Respaldo si el navegador no soporta requestFullscreen({ screen })
+            alert("Tu navegador no permitió la pantalla completa nativa en el monitor secundario. Verifica el permiso 'Administración de ventanas' en el candado de la barra de direcciones.");
+            checkbox.checked = false;
+            document.body.classList.remove('projecting-external');
+            badge.innerText = "Pantalla única";
+            await restaurarVideoLocalSiEstabaPausado();
+        } else {
+            document.body.classList.remove('projecting-external');
+            cerrarVentanaProyeccion();
+            salirFullPantallaPrincipal();
+            badge.innerText = "Pantalla única";
+            await restaurarVideoLocalSiEstabaPausado();
+        }
+    }
+
+    // Interceptar mensajes de reproducción para reflejarlos también en el escenario nativo y en OBS
     
     /* --- CATEGORÍAS Y SUBCATEGORÍAS DEL HIMNARIO --- */
     const CATEGORIAS_HIMNARIO = [
