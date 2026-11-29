@@ -7381,29 +7381,40 @@
         if (!soloAudioActivo && !hayProyectorExterno) return;
 
         const reqId = ++soloAudioCoverRequestId;
-        const candidates = [
-            `${CLOUDFLARE_R2_URL}/Portadas/${currentHimno.num}.jpg`,
-            `${CLOUDFLARE_R2_URL}/Portadas/${currentHimno.num}.png`,
-            `${CLOUDFLARE_R2_URL}/Portadas/${currentHimno.num}.webp`,
-            `${CLOUDFLARE_R2_URL}/Portadas/${numInt}.jpg`,
-            `${CLOUDFLARE_R2_URL}/Portadas/${numInt}.png`,
-            `${CLOUDFLARE_R2_URL}/Portadas/${numInt}.webp`
-        ];
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
 
-        let idx = 0;
-        const probarSiguientePortada = () => {
-            if (reqId !== soloAudioCoverRequestId || idx >= candidates.length) return;
-            const url = candidates[idx++];
-            const tester = new Image();
-            tester.onload = () => {
+        resolverUrlHimnoValida(currentHimno, isInst).then((videoUrl) => {
+            if (reqId !== soloAudioCoverRequestId || !videoUrl) return;
+
+            const tempVid = document.createElement('video');
+            tempVid.crossOrigin = 'anonymous';
+            tempVid.muted = true;
+            tempVid.preload = 'metadata';
+            tempVid.src = videoUrl;
+
+            tempVid.onloadeddata = () => {
                 if (reqId !== soloAudioCoverRequestId) return;
-                coverImg.src = url;
-                coverImg.classList.add('loaded');
+                tempVid.currentTime = Math.min(0.3, (tempVid.duration || 1) * 0.05);
             };
-            tester.onerror = probarSiguientePortada;
-            tester.src = url;
-        };
-        probarSiguientePortada();
+
+            tempVid.onseeked = () => {
+                if (reqId !== soloAudioCoverRequestId) return;
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = tempVid.videoWidth || 1280;
+                    canvas.height = tempVid.videoHeight || 720;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(tempVid, 0, 0, canvas.width, canvas.height);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+                    coverImg.src = dataUrl;
+                    coverImg.classList.add('loaded');
+                } catch (e) {
+                } finally {
+                    tempVid.removeAttribute('src');
+                    tempVid.load();
+                }
+            };
+        });
     }
 
     /* --- FILTRADO DE LISTA Y RENDERIZADO --- */
@@ -7695,8 +7706,39 @@
         renderList(getFilteredList());
 
         if (currentHimno) {
-            const estabaReproduciendo = isCurrentlyPlaying;
-            reproducirHimno(currentHimno, estabaReproduciendo, Boolean(colaReproduccionNums));
+            const audio = getPrimaryAudioEngine();
+            const tiempoGuardado = (audio && !isNaN(audio.currentTime)) ? audio.currentTime : 0;
+
+            isUserPaused = true;
+            isCurrentlyPlaying = false;
+            actualizarBotonPlay();
+
+            reproducirHimno(currentHimno, false, Boolean(colaReproduccionNums)).then(() => {
+                if (tiempoGuardado > 0.1) {
+                    const nuevoAudio = getPrimaryAudioEngine();
+                    const activeVid = getActiveVideo();
+                    if (nuevoAudio) {
+                        const aplicarTiempo = () => {
+                            try { nuevoAudio.currentTime = tiempoGuardado; } catch (e) {}
+                            if (!useVideoAudioFallback && activeVid && activeVid.src) {
+                                try { activeVid.currentTime = tiempoGuardado; } catch (e) {}
+                            }
+                            document.getElementById('timeCurrent').innerText = formatTime(tiempoGuardado);
+                            if (nuevoAudio.duration) {
+                                const pct = (tiempoGuardado / nuevoAudio.duration) * 100;
+                                document.getElementById('progressSlider').value = pct;
+                                pintarColorBarraProgreso(pct);
+                            }
+                        };
+
+                        if (nuevoAudio.readyState >= 1) {
+                            aplicarTiempo();
+                        } else {
+                            nuevoAudio.addEventListener('loadedmetadata', aplicarTiempo, { once: true });
+                        }
+                    }
+                }
+            });
         }
     }
 
