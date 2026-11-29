@@ -3285,7 +3285,7 @@
             const tx = db.transaction(PC_STORAGE_STORE, 'readonly');
             const req = tx.objectStore(PC_STORAGE_STORE).get(key);
             req.onsuccess = () => resolve(req.result || null);
-            req.onerror = () => reject(tx.error);
+            req.onerror = () => reject(req.error);
         });
     }
 
@@ -5622,170 +5622,6 @@
         return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     }
 
-    /* --- VENTANA PROYECTOR --- */
-    const projectionHtmlContent = `
-    <!DOCTYPE html>
-    <html lang="es">
-    <head>
-        <meta charset="UTF-8">
-        <title>Proyección - Himnario Adventista</title>
-        <style>
-            * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-            body, html { width: 100%; height: 100%; background: #000; overflow: hidden; display: flex; justify-content: center; align-items: center; }
-            .video-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; transition: opacity 0.22s ease-in-out; z-index: 1; pointer-events: none; }
-            .video-layer.active { opacity: 1; z-index: 2; }
-            #projPoster {
-                position: absolute; inset: 0;
-                background: radial-gradient(circle at 50% 42%, #4e2d12 0%, #261508 65%, #120903 100%);
-                display: flex; flex-direction: column; justify-content: center; align-items: center;
-                text-align: center; z-index: 10; padding: 20px;
-            }
-            .poster-logo { max-width: 190px; max-height: 190px; margin-bottom: 18px; object-fit: contain; filter: drop-shadow(0 8px 24px rgba(0,0,0,0.65)); }
-            .poster-title-main { font-size: clamp(1.3rem, 3.8vw, 3.2rem); font-weight: 700; letter-spacing: 3px; color: #f4ece1; text-shadow: 0 3px 16px rgba(0,0,0,0.7); white-space: nowrap; }
-            #fsPrompt {
-                position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
-                background: rgba(20, 14, 9, 0.9); color: #f4ece1; border: 1px solid rgba(198, 128, 50, 0.6);
-                padding: 10px 20px; border-radius: 999px; font-size: 0.95rem;
-                cursor: pointer; z-index: 9999; transition: opacity 0.3s; box-shadow: 0 4px 16px rgba(0,0,0,0.6);
-            }
-        </style>
-    </head>
-    <body>
-        <div id="fsPrompt" onclick="goFullScreen()">Haz clic aquí para activar Pantalla Completa</div>
-        <div id="projPoster">
-            <img src="${GITHUB_PAGES_BASE}/logo-adventista.webp" alt="Logo Adventista" class="poster-logo">
-            <div class="poster-title-main">HIMNARIO ADVENTISTA</div>
-        </div>
-        <video id="projVideo1" class="video-layer active" muted preload="auto" playsinline></video>
-        <video id="projVideo2" class="video-layer" muted preload="auto" playsinline></video>
-        <script>
-            const channel = new BroadcastChannel('hymn_projection_sync');
-            const v1 = document.getElementById('projVideo1');
-            const v2 = document.getElementById('projVideo2');
-            v1.muted = true; v1.defaultMuted = true; v1.volume = 0;
-            v2.muted = true; v2.defaultMuted = true; v2.volume = 0;
-
-            const poster = document.getElementById('projPoster');
-            const promptBtn = document.getElementById('fsPrompt');
-            let activeProjIdx = 1;
-            let currentProjUrl = '';
-            let currentProjPlaybackRate = 1.0;
-
-            function getActiveProjVideo() { return activeProjIdx === 1 ? v1 : v2; }
-            function getInactiveProjVideo() { return activeProjIdx === 1 ? v2 : v1; }
-
-            function goFullScreen() {
-                if (!document.fullscreenElement) {
-                    const elem = document.documentElement;
-                    const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
-                    if (req) {
-                        req.call(elem).then(() => {
-                            promptBtn.style.display = 'none';
-                        }).catch(() => {
-                            promptBtn.style.display = 'block';
-                        });
-                    }
-                }
-            }
-
-            window.addEventListener('load', () => {
-                goFullScreen();
-                channel.postMessage({ type: 'PROJECTOR_READY' });
-            });
-            document.addEventListener('fullscreenchange', () => {
-                promptBtn.style.display = document.fullscreenElement ? 'none' : 'block';
-            });
-            document.body.addEventListener('click', goFullScreen);
-
-            channel.onmessage = (event) => {
-                const data = event.data;
-                if (!data) return;
-
-                if (data.type === 'LOAD_AND_PLAY') {
-                    poster.style.display = 'none';
-                    const rate = data.playbackRate || 1.0;
-                    currentProjPlaybackRate = rate;
-
-                    if (currentProjUrl !== data.url) {
-                        currentProjUrl = data.url;
-                        const activeV = getActiveProjVideo();
-                        const nextV = getInactiveProjVideo();
-                        let swapped = false;
-
-                        nextV.muted = true;
-                        nextV.defaultMuted = true;
-                        nextV.volume = 0;
-                        nextV.src = data.url;
-                        nextV.playbackRate = rate;
-                        nextV.load();
-
-                        nextV.onloadeddata = () => {
-                            if (swapped || currentProjUrl !== data.url) return;
-                            swapped = true;
-                            if (data.currentTime && !isNaN(data.currentTime) && data.currentTime > 0.05) {
-                                try { nextV.currentTime = data.currentTime; } catch(e) {}
-                            }
-                            if (data.isPlaying) {
-                                nextV.play().catch(() => {});
-                            } else {
-                                nextV.pause();
-                            }
-                            requestAnimationFrame(() => {
-                                nextV.classList.add('active');
-                                activeV.classList.remove('active');
-                                activeProjIdx = (activeProjIdx === 1) ? 2 : 1;
-                                setTimeout(() => {
-                                    activeV.pause();
-                                    activeV.removeAttribute('src');
-                                    activeV.load();
-                                }, 250);
-                            });
-                        };
-                    } else {
-                        const activeV = getActiveProjVideo();
-                        activeV.muted = true;
-                        activeV.volume = 0;
-                        activeV.playbackRate = rate;
-                        if (data.currentTime && !isNaN(data.currentTime)) {
-                            if (Math.abs(activeV.currentTime - data.currentTime) > 1.2) {
-                                activeV.currentTime = data.currentTime;
-                            }
-                        }
-                        if (data.isPlaying) activeV.play().catch(() => {});
-                        else activeV.pause();
-                    }
-                } else if (data.type === 'PLAY') {
-                    const activeV = getActiveProjVideo();
-                    activeV.muted = true;
-                    activeV.volume = 0;
-                    if (data.playbackRate) activeV.playbackRate = data.playbackRate;
-                    activeV.play().catch(() => {});
-                } else if (data.type === 'PAUSE') {
-                    getActiveProjVideo().pause();
-                } else if (data.type === 'RATE_CHANGE') {
-                    currentProjPlaybackRate = data.playbackRate || 1.0;
-                    getActiveProjVideo().playbackRate = currentProjPlaybackRate;
-                } else if (data.type === 'STOP') {
-                    poster.style.display = 'flex';
-                    currentProjUrl = '';
-                    v1.pause(); v1.removeAttribute('src'); v1.load();
-                    v2.pause(); v2.removeAttribute('src'); v2.load();
-                } else if (data.type === 'SYNC_TIME') {
-                    const activeV = getActiveProjVideo();
-                    if (data.playbackRate) activeV.playbackRate = data.playbackRate;
-                    if (!activeV.paused && Math.abs(activeV.currentTime - data.currentTime) > 1.5) {
-                        activeV.currentTime = data.currentTime;
-                    }
-                } else if (data.type === 'CLOSE') {
-                    window.close();
-                }
-            };
-
-            channel.postMessage({ type: 'PROJECTOR_READY' });
-        <\/script>
-    </body>
-    </html>`;
-
     /* --- VELOCIDAD DE REPRODUCCIÓN --- */
     function changeSpeed(delta) {
         currentSpeed = Math.round((currentSpeed + delta) * 100) / 100;
@@ -6045,50 +5881,22 @@
         actualizarSelectPantallas(false);
 
         if ('getScreenDetails' in window) {
-            if (interactive) {
-                await solicitarDetallesPantallasSilencioso();
-            } else if (navigator.permissions && navigator.permissions.query) {
-                try {
-                    const perm = await navigator.permissions.query({ name: 'window-management' });
-                    if (perm.state === 'granted') {
+            try {
+                if (interactive) {
+                    await solicitarDetallesPantallasSilencioso();
+                } else if (navigator.permissions && navigator.permissions.query) {
+                    const status = await navigator.permissions.query({ name: 'window-management' });
+                    if (status.state === 'granted') {
                         await solicitarDetallesPantallasSilencioso();
                     }
-                    perm.onchange = () => {
-                        if (perm.state === 'granted') solicitarDetallesPantallasSilencioso();
+                    status.onchange = () => {
+                        if (status.state === 'granted') {
+                            solicitarDetallesPantallasSilencioso();
+                        }
                     };
-                } catch (e) {}
-            }
-        }
-    }
-
-    /* =========================================================================
-       SISTEMA DE PROYECCIÓN: DOBLE PANTALLA + MULTI-PANTALLA + INTEGRACIÓN OBS
-       ========================================================================= */
-    let projectionWindowsMap = new Map();
-    const URL_PARAMS_APP = new URLSearchParams(window.location.search);
-    const IS_NATIVE_PROJECTOR = URL_PARAMS_APP.get('projector') === '1';
-    const IS_OBS_SOURCE = URL_PARAMS_APP.get('obs') === '1';
-
-    function solicitarPantallaCompletaEnVentana(win, screenObj = null) {
-        if (!win || win.closed) return;
-        try {
-            const doc = win.document;
-            const elem = doc.documentElement;
-            if (!doc.fullscreenElement && elem) {
-                const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
-                if (req) {
-                    const fsOpts = (screenObj && typeof screenObj === 'object') ? { screen: screenObj } : undefined;
-                    const p = fsOpts ? req.call(elem, fsOpts) : req.call(elem);
-                    if (p && typeof p.catch === 'function') {
-                        p.catch(() => {
-                            if (fsOpts) {
-                                req.call(elem).catch(() => {});
-                            }
-                        });
-                    }
                 }
-            }
-        } catch (e) {}
+            } catch (e) {}
+        }
     }
 
     function obtenerUrlLimpiaProyector() {
@@ -6099,40 +5907,114 @@
         return url.toString();
     }
 
-    function abrirVentanaProyectorEnMonitor(screenIdx, targetScreen) {
-        const left = targetScreen ? targetScreen.left : (window.screen.availWidth || 1920);
-        const top = targetScreen ? targetScreen.top : 0;
-        const width = targetScreen ? targetScreen.width : (window.screen.availWidth || 1920);
-        const height = targetScreen ? targetScreen.height : (window.screen.availHeight || 1080);
+    /* =========================================================================
+       SISTEMA DE PROYECCIÓN: DOBLE PANTALLA NATIVA (WINDOW MANAGEMENT API)
+       ========================================================================= */
+    let projectionWindowsMap = new Map();
+    const URL_PARAMS_APP = new URLSearchParams(window.location.search);
+    const IS_NATIVE_PROJECTOR = URL_PARAMS_APP.get('projector') === '1';
+    const IS_OBS_SOURCE = URL_PARAMS_APP.get('obs') === '1';
 
+    let extensionProyectorDetectada = false;
+    window.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'HIMNARIO_EXT_LISTA') {
+            extensionProyectorDetectada = true;
+        }
+    });
+
+    function solicitarPantallaCompletaEnVentana(win, screenObj = null) {
+        if (!win || win.closed) return Promise.resolve(false);
+        try {
+            const doc = win.document;
+            const elem = doc && doc.documentElement;
+            if (!elem) return Promise.resolve(false);
+            if (doc.fullscreenElement) return Promise.resolve(true);
+
+            const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
+            if (!req) return Promise.resolve(false);
+
+            const fsOpts = (screenObj && typeof screenObj === 'object')
+                ? { screen: screenObj, navigationUI: 'hide' }
+                : { navigationUI: 'hide' };
+
+            const p = req.call(elem, fsOpts);
+            if (p && typeof p.then === 'function') {
+                return p.then(() => {
+                    const prompt = doc.getElementById('nativeFsPrompt');
+                    if (prompt) prompt.style.display = 'none';
+                    return true;
+                }).catch(() => {
+                    return req.call(elem).then(() => true).catch(() => false);
+                });
+            }
+            return Promise.resolve(true);
+        } catch (e) {
+            return Promise.resolve(false);
+        }
+    }
+
+    function abrirVentanaProyectorEnMonitor(screenIdx, targetScreen) {
+        const left = targetScreen ? Math.round(targetScreen.left) : (window.screen.availWidth || 1920);
+        const top = targetScreen ? Math.round(targetScreen.top) : 0;
+        const width = targetScreen ? Math.round(targetScreen.width) : (window.screen.availWidth || 1920);
+        const height = targetScreen ? Math.round(targetScreen.height) : (window.screen.availHeight || 1080);
+        const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
+        const urlProyector = obtenerUrlLimpiaProyector();
+
+        // Respaldo opcional si el usuario instaló la extensión de Chrome
+        if (extensionProyectorDetectada) {
+            window.postMessage({
+                type: 'HIMNARIO_ABRIR_PROYECTOR',
+                screenIdx: screenIdx,
+                url: urlProyector,
+                left: left,
+                top: top,
+                width: width,
+                height: height
+            }, '*');
+            projectionWindowsMap.set(screenIdx, { isExtensionManaged: true });
+            return { isExtensionManaged: true };
+        }
+
+        // Método nativo universal para todos los visitantes (Window Management API + Fullscreen)
         const winName = `HimnarioProyector_${screenIdx}`;
         const popupFeatures = `popup=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,status=no,scrollbars=no,resizable=yes`;
 
         let win = projectionWindowsMap.get(screenIdx);
         if (!win || win.closed) {
-            win = window.open(obtenerUrlLimpiaProyector(), winName, popupFeatures);
+            win = window.open(urlProyector, winName, popupFeatures);
             if (!win) {
                 mostrarToast("Permite las ventanas emergentes para proyectar en la pantalla externa.");
                 return null;
             }
             projectionWindowsMap.set(screenIdx, win);
-            win.addEventListener('load', () => {
-                try {
-                    win.moveTo(left, top);
-                    win.resizeTo(width, height);
-                } catch (e) {}
-                solicitarPantallaCompletaEnVentana(win, targetScreen && targetScreen.rawScreen ? targetScreen.rawScreen : null);
+
+            // Intento inmediato aprovechando el gesto activo del usuario
+            try {
+                win.moveTo(left, top);
+                win.resizeTo(width, height);
+            } catch (e) {}
+
+            solicitarPantallaCompletaEnVentana(win, rawScreen).then((ok) => {
+                if (!ok && win && !win.closed) {
+                    const onReady = () => {
+                        try {
+                            win.moveTo(left, top);
+                            win.resizeTo(width, height);
+                        } catch (e) {}
+                        solicitarPantallaCompletaEnVentana(win, rawScreen);
+                    };
+                    win.addEventListener('DOMContentLoaded', onReady, { once: true });
+                    win.addEventListener('load', onReady, { once: true });
+                }
             });
-            setTimeout(() => {
-                solicitarPantallaCompletaEnVentana(win, targetScreen && targetScreen.rawScreen ? targetScreen.rawScreen : null);
-            }, 250);
         } else {
             try {
                 win.moveTo(left, top);
                 win.resizeTo(width, height);
                 win.focus();
             } catch (e) {}
-            solicitarPantallaCompletaEnVentana(win, targetScreen && targetScreen.rawScreen ? targetScreen.rawScreen : null);
+            solicitarPantallaCompletaEnVentana(win, rawScreen);
         }
 
         if (screenIdx === Number(document.getElementById('screenSelect')?.value ?? -1)) {
@@ -6144,7 +6026,12 @@
     function cerrarVentanasProyectorInactivas(indicesActivosSet) {
         for (const [idx, win] of projectionWindowsMap.entries()) {
             if (!indicesActivosSet.has(idx)) {
-                if (win && !win.closed) {
+                if (win && win.isExtensionManaged) {
+                    window.postMessage({
+                        type: 'HIMNARIO_CERRAR_PROYECTOR',
+                        screenIdx: idx
+                    }, '*');
+                } else if (win && !win.closed) {
                     try { win.close(); } catch (e) {}
                 }
                 projectionWindowsMap.delete(idx);
@@ -6180,7 +6067,8 @@
         const badge = document.getElementById('projectionStatusBadge');
 
         if (checkbox.checked) {
-            if ('getScreenDetails' in window && displaysList.length <= 2) {
+            // Solicitar detalles de monitores (dispara el permiso nativo si aún no se ha concedido)
+            if ('getScreenDetails' in window && rawScreenDetailsScreens.length === 0) {
                 await solicitarDetallesPantallasSilencioso();
             }
 
@@ -6237,70 +6125,29 @@
         }
     }
 
-    function enviarEstadoAlProyector(isPlaying) {
-        const audio = getPrimaryAudioEngine();
-        const urlToPlay = currentActivePlayUrl || (currentHimno ? getHymnVideoUrl(currentHimno) : '');
-        if (!urlToPlay) return;
-
-        syncChannel.postMessage({
-            type: 'LOAD_AND_PLAY',
-            url: urlToPlay,
-            currentTime: audio ? audio.currentTime : 0,
-            isPlaying: isPlaying,
-            playbackRate: currentSpeed
-        });
-    }
-
-    function togglePantallaCompleta() {
-        const wrapper = document.getElementById('hymn-player-wrapper');
-        if (!document.fullscreenElement) {
-            if (wrapper.requestFullscreen) wrapper.requestFullscreen().catch(() => {});
-            else if (wrapper.webkitRequestFullscreen) wrapper.webkitRequestFullscreen();
-        } else {
-            if (document.exitFullscreen) document.exitFullscreen();
-        }
-    }
-
-    /* =========================================================================
-       RECEPTOR NATIVO DE PROYECCIÓN (?projector=1) Y FUENTE OBS (?obs=1)
-       ========================================================================= */
     function inicializarModoReceptorProyector(esModoOBS = false) {
         const stage = document.getElementById('nativeProjectionStage');
-        const poster = document.getElementById('nativeProjPoster');
         const fsPrompt = document.getElementById('nativeFsPrompt');
+        const poster = document.getElementById('nativeProjPoster');
         const v1 = document.getElementById('nativeProjVideo1');
         const v2 = document.getElementById('nativeProjVideo2');
-        if (!stage || !v1 || !v2) return;
+        let activeV = v1;
+        let currentUrl = '';
 
-        document.title = esModoOBS
-            ? 'Himnario Adventista - Salida OBS'
-            : 'Proyección - Himnario Adventista';
-
+        document.title = esModoOBS ? 'Himnario Adventista - OBS' : 'Proyector - Himnario Adventista';
         if (esModoOBS) {
             document.body.classList.add('obs-browser-source');
         } else {
             const wrapper = document.getElementById('hymn-player-wrapper');
-            const ptr = document.getElementById('ptrIndicator');
             if (wrapper) wrapper.style.display = 'none';
-            if (ptr) ptr.style.display = 'none';
             stage.style.display = 'flex';
         }
 
-        v1.muted = true; v1.defaultMuted = true; v1.volume = 0;
-        v2.muted = true; v2.defaultMuted = true; v2.volume = 0;
-
-        let activeIdx = 1;
-        let currentUrl = '';
-
-        function getActive() { return activeIdx === 1 ? v1 : v2; }
-        function getInactive() { return activeIdx === 1 ? v2 : v1; }
-
         function activarFullscreenNativo() {
-            if (esModoOBS || document.fullscreenElement) return;
+            if (esModoOBS) return;
             const elem = document.documentElement;
-            const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
-            if (req) {
-                req.call(elem).then(() => {
+            if (!document.fullscreenElement && elem.requestFullscreen) {
+                elem.requestFullscreen({ navigationUI: 'hide' }).then(() => {
                     if (fsPrompt) fsPrompt.style.display = 'none';
                 }).catch(() => {
                     if (fsPrompt) fsPrompt.style.display = 'block';
@@ -6309,99 +6156,116 @@
         }
 
         if (!esModoOBS) {
-            activarFullscreenNativo();
+            stage.addEventListener('click', activarFullscreenNativo);
+            if (fsPrompt) {
+                fsPrompt.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    activarFullscreenNativo();
+                });
+            }
+
             document.addEventListener('fullscreenchange', () => {
                 if (fsPrompt) {
                     fsPrompt.style.display = document.fullscreenElement ? 'none' : 'block';
                 }
             });
-            stage.addEventListener('click', activarFullscreenNativo);
+
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'F11' || e.key === 'Enter' || e.key === ' ') {
+                if (e.key === 'F11') {
+                    e.preventDefault();
                     activarFullscreenNativo();
                 }
             });
+
+            setTimeout(() => {
+                if (!document.fullscreenElement && fsPrompt) {
+                    fsPrompt.style.display = 'block';
+                }
+            }, 350);
         }
 
         syncChannel.onmessage = (event) => {
             const data = event.data;
-            if (!data) return;
+            if (!data || !data.type) return;
 
             if (data.type === 'LOAD_AND_PLAY') {
-                if (poster) poster.style.display = 'none';
-                const rate = data.playbackRate || 1.0;
+                if (!esModoOBS && !document.fullscreenElement) {
+                    activarFullscreenNativo();
+                }
+                poster.style.display = 'none';
+                const nextV = (activeV === v1) ? v2 : v1;
+                nextV.playbackRate = data.playbackRate || 1.0;
 
-                if (currentUrl !== data.url) {
-                    currentUrl = data.url;
-                    const activeV = getActive();
-                    const nextV = getInactive();
-                    let swapped = false;
+                const iniciarReproduccionEnVideo = () => {
+                    nextV.currentTime = data.currentTime || 0;
+                    activeV.style.opacity = '0';
+                    activeV.style.zIndex = '1';
+                    activeV.pause();
 
-                    nextV.muted = true;
-                    nextV.defaultMuted = true;
-                    nextV.volume = 0;
-                    nextV.src = data.url;
-                    nextV.playbackRate = rate;
+                    nextV.style.opacity = '1';
+                    nextV.style.zIndex = '2';
+                    activeV = nextV;
+
+                    if (data.isPlaying) {
+                        nextV.play().catch(() => {});
+                    } else {
+                        nextV.pause();
+                    }
+                };
+
+                if (currentUrl !== data.videoUrl) {
+                    currentUrl = data.videoUrl;
+                    nextV.src = data.videoUrl;
                     nextV.load();
-
                     nextV.onloadeddata = () => {
-                        if (swapped || currentUrl !== data.url) return;
-                        swapped = true;
-                        if (data.currentTime && !isNaN(data.currentTime) && data.currentTime > 0.05) {
-                            try { nextV.currentTime = data.currentTime; } catch (e) {}
-                        }
-                        if (data.isPlaying) nextV.play().catch(() => {});
-                        else nextV.pause();
-
-                        requestAnimationFrame(() => {
-                            nextV.style.opacity = '1';
-                            nextV.style.zIndex = '2';
-                            activeV.style.opacity = '0';
-                            activeV.style.zIndex = '1';
-                            activeIdx = (activeIdx === 1) ? 2 : 1;
-                            setTimeout(() => {
-                                activeV.pause();
-                                activeV.removeAttribute('src');
-                                activeV.load();
-                            }, 250);
-                        });
+                        nextV.onloadeddata = null;
+                        iniciarReproduccionEnVideo();
                     };
                 } else {
-                    const activeV = getActive();
-                    activeV.muted = true;
-                    activeV.volume = 0;
-                    activeV.playbackRate = rate;
-                    if (data.currentTime && !isNaN(data.currentTime)) {
-                        if (Math.abs(activeV.currentTime - data.currentTime) > 1.2) {
-                            activeV.currentTime = data.currentTime;
-                        }
+                    if (Math.abs(activeV.currentTime - (data.currentTime || 0)) > 0.35) {
+                        activeV.currentTime = data.currentTime || 0;
                     }
+                    activeV.playbackRate = data.playbackRate || 1.0;
                     if (data.isPlaying) activeV.play().catch(() => {});
                     else activeV.pause();
                 }
             } else if (data.type === 'PLAY') {
-                const activeV = getActive();
-                activeV.muted = true;
-                activeV.volume = 0;
-                if (data.playbackRate) activeV.playbackRate = data.playbackRate;
-                activeV.play().catch(() => {});
-            } else if (data.type === 'PAUSE') {
-                getActive().pause();
-            } else if (data.type === 'RATE_CHANGE') {
-                getActive().playbackRate = data.playbackRate || 1.0;
-            } else if (data.type === 'STOP') {
-                if (poster) poster.style.display = 'flex';
-                currentUrl = '';
-                v1.pause(); v1.removeAttribute('src'); v1.load(); v1.style.opacity = '0';
-                v2.pause(); v2.removeAttribute('src'); v2.load(); v2.style.opacity = '0';
-            } else if (data.type === 'SYNC_TIME') {
-                const activeV = getActive();
-                if (data.playbackRate) activeV.playbackRate = data.playbackRate;
-                if (!activeV.paused && Math.abs(activeV.currentTime - data.currentTime) > 1.5) {
+                poster.style.display = 'none';
+                if (typeof data.currentTime === 'number' && Math.abs(activeV.currentTime - data.currentTime) > 0.35) {
                     activeV.currentTime = data.currentTime;
                 }
-            } else if (data.type === 'CLOSE' && !esModoOBS) {
-                try { window.close(); } catch (e) {}
+                activeV.playbackRate = data.playbackRate || 1.0;
+                activeV.play().catch(() => {});
+            } else if (data.type === 'PAUSE') {
+                activeV.pause();
+                if (typeof data.currentTime === 'number') {
+                    activeV.currentTime = data.currentTime;
+                }
+            } else if (data.type === 'STOP') {
+                v1.pause();
+                v2.pause();
+                v1.style.opacity = '0';
+                v2.style.opacity = '0';
+                currentUrl = '';
+                poster.style.display = 'flex';
+            } else if (data.type === 'SYNC_TIME') {
+                if (activeV.src && Math.abs(activeV.currentTime - data.currentTime) > 0.35) {
+                    activeV.currentTime = data.currentTime;
+                }
+            } else if (data.type === 'RATE_CHANGE') {
+                v1.playbackRate = data.playbackRate;
+                v2.playbackRate = data.playbackRate;
+            } else if (data.type === 'CLOSE') {
+                if (esModoOBS) {
+                    v1.pause();
+                    v2.pause();
+                    v1.style.opacity = '0';
+                    v2.style.opacity = '0';
+                    currentUrl = '';
+                    poster.style.display = 'flex';
+                } else {
+                    window.close();
+                }
             }
         };
 
@@ -6409,664 +6273,1156 @@
     }
 
     /* =========================================================================
-       INTEGRACIÓN DIRECTA CON OBS STUDIO (OBS-WEBSOCKET v5)
+       INTEGRACIÓN DIRECTA CON OBS STUDIO (OBS-WEBSOCKET V5)
        ========================================================================= */
     const OBS_WS_PORT = 4455;
-    const LS_OBS_SCENE_KEY = 'himnario_obs_scene_v1';
+    const OBS_SCENE_STORAGE_KEY = 'himnario_obs_scene_v1';
     let obsSocket = null;
     let obsConnected = false;
-    let obsReqCounter = 1;
-    const obsPendingRequests = new Map();
+    let obsMsgId = 1;
+    let obsPendingRequests = new Map();
+    let obsUserDisabled = false;
+    let obsReconnectTimer = null;
 
-    function actualizarUiObs(estado, textoBoton) {
+    function actualizarUIConexionOBS(estado, texto = null) {
         const dot = document.getElementById('obsStatusDot');
-        const lbl = document.getElementById('obsBtnLabel');
-        const sel = document.getElementById('obsHymnSceneSelect');
-        if (!dot || !lbl) return;
+        const label = document.getElementById('obsBtnLabel');
+        const select = document.getElementById('obsHymnSceneSelect');
+        if (!dot || !label) return;
 
         if (estado === 'connected') {
-            dot.style.background = '#38d375';
-            lbl.textContent = textoBoton || 'OBS Conectado';
-            if (sel) sel.style.display = 'inline-block';
+            dot.style.background = '#2ecc71';
+            dot.style.boxShadow = '0 0 6px #2ecc71';
+            label.textContent = texto || 'OBS Conectado';
+            if (select) select.style.display = 'inline-block';
         } else if (estado === 'connecting') {
-            dot.style.background = '#e3a352';
-            lbl.textContent = textoBoton || 'Conectando OBS...';
+            dot.style.background = '#f1c40f';
+            dot.style.boxShadow = 'none';
+            label.textContent = 'Conectando OBS...';
         } else {
             dot.style.background = '#888';
-            lbl.textContent = textoBoton || 'Enviar a OBS';
-            if (sel) sel.style.display = 'none';
+            dot.style.boxShadow = 'none';
+            label.textContent = texto || 'Enviar a OBS';
+            if (select) select.style.display = 'none';
         }
     }
 
     function enviarPeticionOBS(requestType, requestData = {}) {
-        return new Promise((resolve, reject) => {
-            if (!obsSocket || obsSocket.readyState !== WebSocket.OPEN) {
-                reject(new Error('OBS no conectado'));
+        return new Promise((resolve) => {
+            if (!obsSocket || obsSocket.readyState !== WebSocket.OPEN || !obsConnected) {
+                resolve(null);
                 return;
             }
-            const requestId = `req_${obsReqCounter++}`;
-            obsPendingRequests.set(requestId, { resolve, reject });
+            const requestId = `req_${obsMsgId++}`;
+            obsPendingRequests.set(requestId, resolve);
             obsSocket.send(JSON.stringify({
                 op: 6,
-                d: { requestType, requestId, requestData }
+                d: {
+                    requestType,
+                    requestId,
+                    requestData
+                }
             }));
             setTimeout(() => {
                 if (obsPendingRequests.has(requestId)) {
                     obsPendingRequests.delete(requestId);
-                    reject(new Error('Tiempo de espera agotado en OBS'));
+                    resolve(null);
                 }
-            }, 5000);
+            }, 3000);
         });
     }
 
     async function cargarEscenasOBS() {
-        try {
-            const resp = await enviarPeticionOBS('GetSceneList');
-            const scenes = (resp && resp.scenes) ? [...resp.scenes].reverse() : [];
-            const sel = document.getElementById('obsHymnSceneSelect');
-            if (!sel) return;
+        const res = await enviarPeticionOBS('GetSceneList');
+        const select = document.getElementById('obsHymnSceneSelect');
+        if (!res || !res.scenes || !select) return;
 
-            const savedScene = localStorage.getItem(LS_OBS_SCENE_KEY) || '';
-            sel.innerHTML = '<option value="">Escena OBS...</option>';
-            scenes.forEach(s => {
-                const opt = document.createElement('option');
-                opt.value = s.sceneName;
-                opt.textContent = s.sceneName;
-                sel.appendChild(opt);
-            });
+        const savedScene = localStorage.getItem(OBS_SCENE_STORAGE_KEY) || '';
+        const escenas = [...res.scenes].reverse();
+        select.innerHTML = '<option value="">Sin cambio de escena</option>';
 
-            if (savedScene && scenes.some(s => s.sceneName === savedScene)) {
-                sel.value = savedScene;
-            } else {
-                const autoMatch = scenes.find(s => /himn|canto|letra|proyec/i.test(s.sceneName));
-                if (autoMatch) {
-                    sel.value = autoMatch.sceneName;
-                    localStorage.setItem(LS_OBS_SCENE_KEY, autoMatch.sceneName);
-                }
+        let autoMatchedScene = '';
+        escenas.forEach(sc => {
+            const opt = document.createElement('option');
+            opt.value = sc.sceneName;
+            opt.textContent = sc.sceneName;
+            select.appendChild(opt);
+
+            if (!savedScene && /himn|canto|letra|alabanza|adoraci/i.test(sc.sceneName)) {
+                autoMatchedScene = sc.sceneName;
             }
-        } catch (e) {}
+        });
+
+        if (savedScene && escenas.some(s => s.sceneName === savedScene)) {
+            select.value = savedScene;
+        } else if (autoMatchedScene) {
+            select.value = autoMatchedScene;
+            localStorage.setItem(OBS_SCENE_STORAGE_KEY, autoMatchedScene);
+        }
     }
 
     function guardarEscenaHimnarioOBS() {
-        const sel = document.getElementById('obsHymnSceneSelect');
-        if (sel && sel.value) {
-            localStorage.setItem(LS_OBS_SCENE_KEY, sel.value);
-            activarEscenaHimnarioEnOBS();
+        const select = document.getElementById('obsHymnSceneSelect');
+        if (select) {
+            localStorage.setItem(OBS_SCENE_STORAGE_KEY, select.value);
         }
     }
 
-    async function activarEscenaHimnarioEnOBS() {
-        if (!obsConnected) return;
-        const sel = document.getElementById('obsHymnSceneSelect');
-        const sceneName = (sel && sel.value) ? sel.value : (localStorage.getItem(LS_OBS_SCENE_KEY) || '');
-        if (!sceneName) return;
-        try {
-            await enviarPeticionOBS('SetCurrentProgramScene', { sceneName });
-        } catch (e) {}
+    async function cambiarEscenaEnOBS(sceneName) {
+        if (!obsConnected || !sceneName) return;
+        await enviarPeticionOBS('SetCurrentProgramScene', { sceneName });
     }
 
-    function desconectarOBS() {
-        obsConnected = false;
-        if (obsSocket) {
-            try { obsSocket.close(); } catch (e) {}
-            obsSocket = null;
+    function conectarOBSWebSocket(silencioso = false) {
+        if (IS_NATIVE_PROJECTOR || IS_OBS_SOURCE) return;
+        if (obsSocket && (obsSocket.readyState === WebSocket.OPEN || obsSocket.readyState === WebSocket.CONNECTING)) {
+            return;
         }
-        actualizarUiObs('disconnected', 'Enviar a OBS');
-    }
 
-    function conectarOBS(silencioso = false) {
-        if (obsConnected || (obsSocket && obsSocket.readyState === WebSocket.CONNECTING)) return;
-        actualizarUiObs('connecting', 'Conectando...');
+        if (!silencioso) actualizarUIConexionOBS('connecting');
 
         try {
-            const ws = new WebSocket(`ws://127.0.0.1:${OBS_WS_PORT}`);
-            obsSocket = ws;
-
-            ws.onmessage = async (event) => {
-                let msg;
-                try { msg = JSON.parse(event.data); } catch (e) { return; }
-
-                if (msg.op === 0) {
-                    ws.send(JSON.stringify({
-                        op: 1,
-                        d: { rpcVersion: 1 }
-                    }));
-                } else if (msg.op === 2) {
-                    obsConnected = true;
-                    actualizarUiObs('connected', 'OBS Conectado');
-                    await cargarEscenasOBS();
-                    if (!silencioso) {
-                        const obsUrl = new URL(window.location.href);
-                        obsUrl.search = '';
-                        obsUrl.hash = '';
-                        obsUrl.searchParams.set('obs', '1');
-                        mostrarToast(`OBS conectado. Fuente de navegador: ${obsUrl.toString()}`);
-                        if (currentHimno && isCurrentlyPlaying) {
-                            await activarEscenaHimnarioEnOBS();
-                            enviarEstadoAlProyector(true);
-                        }
-                    }
-                } else if (msg.op === 7 && msg.d && msg.d.requestId) {
-                    const pending = obsPendingRequests.get(msg.d.requestId);
-                    if (pending) {
-                        obsPendingRequests.delete(msg.d.requestId);
-                        if (msg.d.requestStatus && msg.d.requestStatus.result) {
-                            pending.resolve(msg.d.responseData || {});
-                        } else {
-                            pending.reject(new Error('Error en petición OBS'));
-                        }
-                    }
-                }
-            };
-
-            ws.onerror = () => {
-                if (!silencioso) {
-                    mostrarToast("No se detectó OBS Studio abierto (activa Herramientas > Ajustes de WebSocket en OBS).");
-                }
-                desconectarOBS();
-            };
-
-            ws.onclose = () => {
-                desconectarOBS();
-            };
+            obsSocket = new WebSocket(`ws://127.0.0.1:${OBS_WS_PORT}`);
         } catch (e) {
-            desconectarOBS();
+            actualizarUIConexionOBS('disconnected');
+            return;
         }
+
+        obsSocket.onmessage = async (event) => {
+            let msg;
+            try { msg = JSON.parse(event.data); } catch (e) { return; }
+
+            if (msg.op === 0) {
+                obsSocket.send(JSON.stringify({
+                    op: 1,
+                    d: { rpcVersion: 1 }
+                }));
+            } else if (msg.op === 2) {
+                obsConnected = true;
+                actualizarUIConexionOBS('connected');
+                await cargarEscenasOBS();
+                if (!silencioso) {
+                    mostrarToast("Conectado a OBS Studio (puerto 4455)");
+                }
+                if (currentHimno) {
+                    enviarEstadoAlProyector(isCurrentlyPlaying);
+                }
+            } else if (msg.op === 7) {
+                const { requestId, responseData } = msg.d;
+                if (obsPendingRequests.has(requestId)) {
+                    const resolver = obsPendingRequests.get(requestId);
+                    obsPendingRequests.delete(requestId);
+                    resolver(responseData || {});
+                }
+            }
+        };
+
+        obsSocket.onclose = () => {
+            obsConnected = false;
+            obsPendingRequests.clear();
+            actualizarUIConexionOBS('disconnected');
+            if (!obsUserDisabled) {
+                clearTimeout(obsReconnectTimer);
+                obsReconnectTimer = setTimeout(() => conectarOBSWebSocket(true), 8000);
+            }
+        };
+
+        obsSocket.onerror = () => {};
     }
 
     function toggleConexionOBS() {
-        if (obsConnected) {
-            desconectarOBS();
+        if (obsConnected && obsSocket) {
+            obsUserDisabled = true;
+            clearTimeout(obsReconnectTimer);
+            obsSocket.close();
+            obsConnected = false;
+            actualizarUIConexionOBS('disconnected');
             mostrarToast("Desconectado de OBS Studio");
         } else {
-            conectarOBS(false);
+            obsUserDisabled = false;
+            conectarOBSWebSocket(false);
         }
     }
 
-    /* --- NAVEGACIÓN POR TECLADO (FLECHAS Y ENTER EN BÚSQUEDA) --- */
-    function manejarTeclaBusqueda(event) {
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            event.stopPropagation();
-            const delta = event.key === 'ArrowDown' ? 1 : -1;
-            navegarListaConFlechas(delta);
-        } else if (event.key === 'Enter') {
-            const lista = getFilteredList();
-            if (lista.length > 0) {
-                if (currentIndex >= 0 && currentIndex < lista.length) {
-                    reproducirHimno(lista[currentIndex], true, true);
-                } else {
-                    reproducirHimno(lista[0], true, true);
-                }
+    /* --- NAVEGACIÓN DE VIDEO Y ENLACES --- */
+    function getActiveVideo() {
+        return document.getElementById('myMedia1').classList.contains('active') 
+            ? document.getElementById('myMedia1') 
+            : document.getElementById('myMedia2');
+    }
+
+    function getInactiveVideo() {
+        return document.getElementById('myMedia1').classList.contains('active') 
+            ? document.getElementById('myMedia2') 
+            : document.getElementById('myMedia1');
+    }
+
+    async function enviarEstadoAlProyector(playing) {
+        const hayVentanaProyector = (projectionWindow && !projectionWindow.closed) || projectionWindowsMap.size > 0;
+        const hayProyectorActivo = document.getElementById('secondaryScreenCheckbox').checked || hayVentanaProyector;
+        if (!hayProyectorActivo && !obsConnected) return;
+        if (!currentHimno) return;
+
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
+        let videoUrl = currentActivePlayUrl || await resolverUrlHimnoValida(currentHimno, isInst) || getHymnVideoUrl(currentHimno, isInst);
+        const audio = getPrimaryAudioEngine();
+
+        if (obsConnected && playing) {
+            const targetScene = document.getElementById('obsHymnSceneSelect')?.value;
+            if (targetScene) {
+                cambiarEscenaEnOBS(targetScene);
             }
         }
-    }
 
-    function navegarListaConFlechas(delta) {
-        const lista = getFilteredList();
-        if (!lista || lista.length === 0) return;
-
-        let nextIdx;
-        if (currentIndex < 0 || currentIndex >= lista.length) {
-            nextIdx = delta > 0 ? 0 : lista.length - 1;
-        } else {
-            nextIdx = currentIndex + delta;
-            if (nextIdx < 0) nextIdx = 0;
-            if (nextIdx >= lista.length) nextIdx = lista.length - 1;
-        }
-
-        const item = lista[nextIdx];
-        if (!item) return;
-
-        seleccionarHimnoSinReproducir(item, nextIdx, {
-            preserveAudio: isCurrentlyPlaying,
-            scrollIntoView: true
+        syncChannel.postMessage({
+            type: 'LOAD_AND_PLAY',
+            videoUrl: videoUrl,
+            isPlaying: playing,
+            currentTime: audio ? audio.currentTime : 0,
+            playbackRate: currentSpeed
         });
     }
 
-    document.addEventListener('keydown', (event) => {
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    function actualizarMetaDatosNavegador(h) {
+        if (!h) return;
+        const modo = document.getElementById('instrumentalCheckbox').checked ? 'Instrumental' : 'Cantado';
+        const tituloCompleto = `${formatearTituloHimnoHeader(h)} (${modo}) - Himnario Adventista`;
+        document.title = tituloCompleto;
 
-        const activeTag = document.activeElement ? document.activeElement.tagName : '';
-        if (activeTag === 'SELECT' || activeTag === 'TEXTAREA') return;
-        if (document.activeElement && document.activeElement.type === 'range') return;
-        if (document.querySelector('.modal-overlay.active, #pcFoldersModal.active, #deletePcOfflineModal.active')) return;
-        if (document.fullscreenElement) return;
+        if ('mediaSession' in navigator) {
+            try {
+                navigator.mediaSession.metadata = new MediaMetadata({
+                    title: formatearTituloHimnoHeader(h),
+                    artist: `Himnario Adventista (${modo})`,
+                    album: 'Himnario Adventista en Línea',
+                    artwork: [
+                        { src: 'https://luismerinosv.github.io/himnarioadventista/icon-192.png', sizes: '192x192', type: 'image/png' },
+                        { src: 'https://luismerinosv.github.io/himnarioadventista/icon-512.png', sizes: '512x512', type: 'image/png' }
+                    ]
+                });
+            } catch (e) {}
+        }
+    }
 
-        if (activeTag === 'INPUT' && document.activeElement.id !== 'searchInput') return;
+    /* =========================================================================
+       PRE-CARGA (PRE-BUFFERING) DEL SIGUIENTE HIMNO PARA TRANSICIONES INSTANTÁNEAS
+       ========================================================================= */
+    function obtenerSiguienteHimnoParaPrebuffer() {
+        if (!currentHimno) return null;
 
-        event.preventDefault();
-        const delta = event.key === 'ArrowDown' ? 1 : -1;
-        navegarListaConFlechas(delta);
-    });
+        if (colaReproduccionNums && colaReproduccionNums.length > 0) {
+            const pos = colaReproduccionNums.indexOf(currentHimno.num);
+            if (pos !== -1 && pos + 1 < colaReproduccionNums.length) {
+                return himnosList.find(h => h.num === colaReproduccionNums[pos + 1]) || null;
+            } else if (repetirListaActiva && colaReproduccionNums.length > 0) {
+                return himnosList.find(h => h.num === colaReproduccionNums[0]) || null;
+            }
+            return null;
+        }
+
+        if (document.getElementById('autoPlayAllCheckbox').checked) {
+            const nextIdx = currentIndex + 1;
+            if (nextIdx < himnosList.length) {
+                return himnosList[nextIdx];
+            }
+        }
+        return null;
+    }
+
+    async function prebufferSiguienteHimno(nextH) {
+        if (!nextH) return;
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
+        const key = `${nextH.num}|${isInst ? 1 : 0}`;
+        if (prebufferInFlightKey === key) return;
+        prebufferInFlightKey = key;
+
+        try {
+            const validUrl = await resolverUrlHimnoValida(nextH, isInst);
+            if (!validUrl) return;
+            await obtenerUrlAudioPuro(validUrl, isInst);
+        } catch (e) {}
+    }
+
+    /* =========================================================================
+       REPRODUCCIÓN SILENCIOSA Y SIN PARPADEO ENTRE HIMNOS
+       ========================================================================= */
+    async function reproducirHimno(h, autoPlay = true, isSequential = false) {
+        const requestId = ++currentPlayRequestId;
+        isUserPaused = !autoPlay;
+        const isFirstStart = (currentHimno === null);
+        hymnRowPlaybackActive = true;
+
+        if (!isSequential) {
+            limpiarColaDeLista();
+        }
+
+        currentIndex = h.index;
+        currentHimno = h;
+        actualizarPortadaSoloAudio();
+        useVideoAudioFallback = false;
+
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
+
+        actualizarMetaDatosNavegador(h);
+        document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(h);
+
+        let localUrl = obtenerUrlGuardadaEnLocal(h, isInst);
+        const candidates = getHymnCandidateUrls(h, isInst);
+        let initialUrl = localUrl || candidates[0];
+        let localBlobUrl = null;
+        let isPlayingLocal = false;
+
+        if (localUrl) {
+            localBlobUrl = await obtenerBlobUrlLocal(localUrl);
+            if (requestId !== currentPlayRequestId) return;
+            if (localBlobUrl) {
+                initialUrl = localBlobUrl;
+                isPlayingLocal = true;
+            }
+        }
+
+        if (!isPlayingLocal && esPC) {
+            const pcBlob = await obtenerBlobDesdeCarpetaOfflinePC(h.num, isInst);
+            if (requestId !== currentPlayRequestId) return;
+            if (pcBlob) {
+                const pcKey = `pc://${claveHimnoPC(h.num, isInst)}`;
+                if (activeBlobUrls.has(pcKey)) {
+                    localBlobUrl = activeBlobUrls.get(pcKey);
+                } else {
+                    localBlobUrl = URL.createObjectURL(pcBlob);
+                    activeBlobUrls.set(pcKey, localBlobUrl);
+                }
+                initialUrl = localBlobUrl;
+                isPlayingLocal = true;
+            }
+        }
+
+        const localBadge = document.getElementById('localPlaybackBadge');
+        if (localBadge) {
+            localBadge.style.display = isPlayingLocal ? 'inline-block' : 'none';
+        }
+
+        document.getElementById('posterOverlay').style.display = 'none';
+
+        const activeVid = getActiveVideo();
+        const inactiveVid = getInactiveVideo();
+
+        if (!isFirstStart) {
+            await fadeOutMasterAudio(42);
+            if (requestId !== currentPlayRequestId) return;
+        } else {
+            cancelarRampaVolumen();
+            masterAudio.volume = isAudioMuted ? 0 : currentVolume;
+        }
+
+        masterAudio.pause();
+        if (activeVid) activeVid.pause();
+        if (inactiveVid) inactiveVid.pause();
+
+        let resolvedTargetUrl = initialUrl;
+        let resolvedCandidates = isPlayingLocal ? [localBlobUrl] : candidates;
+
+        if (!isPlayingLocal) {
+            const validRemoteUrl = await resolverUrlHimnoValida(h, isInst);
+            if (requestId !== currentPlayRequestId) return;
+
+            if (validRemoteUrl) {
+                resolvedTargetUrl = validRemoteUrl;
+                resolvedCandidates = [validRemoteUrl, ...candidates.filter(u => u !== validRemoteUrl)];
+            } else {
+                isCurrentlyPlaying = false;
+                actualizarBotonPlay();
+                renderList(getFilteredList());
+                mostrarToast(`El número ${parseInt(h.num, 10)} (${isInst ? 'Instrumental' : 'Cantado'}) no está disponible.`);
+                return;
+            }
+        }
+
+        currentCandidateUrls = resolvedCandidates;
+        currentCandidateIndex = 0;
+        currentActivePlayUrl = resolvedTargetUrl;
+
+        const preloadedAudioObj = getAudioPuroDesdeCache(resolvedTargetUrl, isInst);
+        const playUrlNow = (preloadedAudioObj && preloadedAudioObj.ok) ? preloadedAudioObj.url : resolvedTargetUrl;
+        if (preloadedAudioObj && preloadedAudioObj.ok && !preloadedAudioObj.directFallback) {
+            currentAudioOnlyBlobUrl = preloadedAudioObj.url;
+        } else {
+            currentAudioOnlyBlobUrl = '';
+        }
+
+        if (!isFirstStart && autoPlay && !isAudioMuted && currentVolume > 0.01 && !document.hidden) {
+            needsAudioFadeIn = true;
+            masterAudio.volume = 0;
+        } else {
+            needsAudioFadeIn = false;
+            masterAudio.volume = isAudioMuted ? 0 : currentVolume;
+        }
+
+        masterAudio.loop = false;
+        masterAudio.src = playUrlNow;
+        masterAudio.playbackRate = currentSpeed;
+        masterAudio.muted = isAudioMuted;
+
+        if (autoPlay) {
+            masterAudio.play().then(() => {
+                masterAudioUnlocked = true;
+                if ('mediaSession' in navigator) {
+                    navigator.mediaSession.playbackState = 'playing';
+                }
+            }).catch((err) => {
+                if (requestId !== currentPlayRequestId) return;
+                if (err && err.name === 'NotAllowedError') {
+                    isCurrentlyPlaying = false;
+                    actualizarBotonPlay();
+                }
+            });
+        } else {
+            masterAudio.load();
+        }
+
+        const ocultarVideoLocal = soloAudioActivo || document.getElementById('secondaryScreenCheckbox').checked;
+        if (!document.hidden && !ocultarVideoLocal) {
+            configurarVideoSilencioso(inactiveVid);
+            inactiveVid.dataset.loadedUrl = resolvedTargetUrl;
+            inactiveVid.src = resolvedTargetUrl;
+            inactiveVid.playbackRate = currentSpeed;
+            inactiveVid.load();
+
+            const mostrarSiguienteVideo = () => {
+                if (requestId !== currentPlayRequestId) return;
+                inactiveVid.onloadeddata = null;
+                inactiveVid.oncanplay = null;
+                inactiveVid.onerror = null;
+
+                if (!useVideoAudioFallback && !isNaN(masterAudio.currentTime) && masterAudio.currentTime > 0.05) {
+                    try { inactiveVid.currentTime = masterAudio.currentTime; } catch (e) {}
+                }
+
+                activeVid.classList.remove('active');
+                inactiveVid.classList.add('active');
+                activeVid.pause();
+
+                if (autoPlay && !document.hidden) {
+                    inactiveVid.play().catch(() => {});
+                } else {
+                    inactiveVid.pause();
+                }
+            };
+
+            inactiveVid.onloadeddata = mostrarSiguienteVideo;
+            inactiveVid.oncanplay = mostrarSiguienteVideo;
+            inactiveVid.onerror = () => {
+                if (requestId !== currentPlayRequestId) return;
+                inactiveVid.onloadeddata = null;
+                inactiveVid.oncanplay = null;
+                inactiveVid.onerror = null;
+            };
+        }
+
+        isCurrentlyPlaying = autoPlay;
+        actualizarBotonPlay();
+        renderList(getFilteredList());
+        scrollToActiveItem(h.num);
+
+        if (document.getElementById('secondaryScreenCheckbox').checked || obsConnected) {
+            syncChannel.postMessage({
+                type: 'LOAD_AND_PLAY',
+                videoUrl: resolvedTargetUrl,
+                isPlaying: autoPlay,
+                currentTime: 0,
+                playbackRate: currentSpeed
+            });
+            if (obsConnected && autoPlay) {
+                const targetScene = document.getElementById('obsHymnSceneSelect')?.value;
+                if (targetScene) cambiarEscenaEnOBS(targetScene);
+            }
+        }
+
+        if (!preloadedAudioObj) {
+            obtenerUrlAudioPuro(resolvedTargetUrl, isInst).then((audioResult) => {
+                if (requestId !== currentPlayRequestId) return;
+                if (!audioResult.ok) return;
+
+                if (!audioResult.directFallback && audioResult.url && audioResult.url !== resolvedTargetUrl) {
+                    currentAudioOnlyBlobUrl = audioResult.url;
+                    const savedTime = masterAudio.currentTime || 0;
+                    const wasPlaying = !isUserPaused;
+
+                    if (savedTime < 2.0) {
+                        masterAudio.loop = false;
+                        masterAudio.src = audioResult.url;
+                        masterAudio.playbackRate = currentSpeed;
+                        masterAudio.muted = isAudioMuted;
+                        masterAudio.volume = isAudioMuted ? 0 : currentVolume;
+                        if (savedTime > 0.05) {
+                            try { masterAudio.currentTime = savedTime; } catch (e) {}
+                        }
+                        if (wasPlaying) {
+                            masterAudio.play().catch(() => {});
+                        }
+                    }
+                }
+
+                if (autoCacheEnabled && !isPlayingLocal) {
+                    guardarHimnoEnLocal(h, isInst, true);
+                }
+            });
+        } else if (autoCacheEnabled && !isPlayingLocal) {
+            guardarHimnoEnLocal(h, isInst, true);
+        }
+    }
+
+    function togglePlay() {
+        const audio = getPrimaryAudioEngine();
+        const activeVid = getActiveVideo();
+
+        if (!currentHimno) {
+            const lista = getFilteredList();
+            if (lista.length > 0) reproducirHimno(lista[0], true);
+            return;
+        }
+
+        if (isCurrentlyPlaying) {
+            isUserPaused = true;
+            cancelarRampaVolumen();
+            if (audio) audio.pause();
+            if (!useVideoAudioFallback && activeVid) activeVid.pause();
+            isCurrentlyPlaying = false;
+            actualizarBotonPlay();
+            renderList(getFilteredList());
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+            syncChannel.postMessage({ type: 'PAUSE', currentTime: audio ? audio.currentTime : 0 });
+        } else {
+            isUserPaused = false;
+            if (!useVideoAudioFallback) {
+                masterAudio.volume = isAudioMuted ? 0 : currentVolume;
+            }
+            if (audio) {
+                audio.playbackRate = currentSpeed;
+                audio.play().catch(() => {});
+            }
+            if (!useVideoAudioFallback && activeVid && !document.hidden) {
+                if (!activeVid.src && currentActivePlayUrl) {
+                    configurarVideoSilencioso(activeVid);
+                    activeVid.dataset.loadedUrl = currentActivePlayUrl;
+                    activeVid.src = currentActivePlayUrl;
+                    activeVid.load();
+                }
+                if (audio && !isNaN(audio.currentTime)) {
+                    try { activeVid.currentTime = audio.currentTime; } catch (e) {}
+                }
+                activeVid.playbackRate = currentSpeed;
+                activeVid.play().catch(() => {});
+            }
+            isCurrentlyPlaying = true;
+            actualizarBotonPlay();
+            renderList(getFilteredList());
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+            syncChannel.postMessage({
+                type: 'PLAY',
+                currentTime: audio ? audio.currentTime : 0,
+                playbackRate: currentSpeed
+            });
+        }
+    }
+
+    function stopHymn() {
+        currentPlayRequestId++;
+        isUserPaused = true;
+        limpiarColaDeLista();
+        cancelarRampaVolumen();
+
+        masterAudio.pause();
+        masterAudio.removeAttribute('src');
+        masterAudio.load();
+
+        const vid1 = document.getElementById('myMedia1');
+        const vid2 = document.getElementById('myMedia2');
+        [vid1, vid2].forEach(v => {
+            if (v) {
+                v.pause();
+                v.removeAttribute('src');
+                v.dataset.loadedUrl = '';
+                v.load();
+            }
+        });
+
+        isCurrentlyPlaying = false;
+        hymnRowPlaybackActive = false;
+        currentHimno = null;
+        currentIndex = -1;
+        actualizarPortadaSoloAudio();
+        currentActivePlayUrl = '';
+        currentAudioOnlyBlobUrl = '';
+        useVideoAudioFallback = false;
+
+        document.getElementById('posterOverlay').style.display = 'flex';
+        document.getElementById('playerCurrentTitle').innerText = "Seleccione un himno para comenzar";
+        document.getElementById('localPlaybackBadge').style.display = 'none';
+        document.getElementById('progressSlider').value = 0;
+        pintarColorBarraProgreso(0);
+        document.getElementById('timeCurrent').innerText = "00:00";
+        document.getElementById('timeTotal').innerText = "00:00";
+        actualizarBotonPlay();
+        renderList(getFilteredList());
+
+        document.title = "Himnario Adventista en Línea";
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
+        syncChannel.postMessage({ type: 'STOP' });
+    }
+
+    function actualizarBotonPlay() {
+        const playBtn = document.getElementById('playBtn');
+        playBtn.innerHTML = isCurrentlyPlaying
+            ? `${ICON_PAUSE}<span>Pausa</span>`
+            : `${ICON_PLAY}<span>Repr.</span>`;
+    }
+
+    function nextHymn() {
+        if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
+            const pos = colaReproduccionNums.indexOf(currentHimno.num);
+            if (pos !== -1 && pos + 1 < colaReproduccionNums.length) {
+                const nextObj = himnosList.find(h => h.num === colaReproduccionNums[pos + 1]);
+                if (nextObj) {
+                    reproducirHimno(nextObj, true, true);
+                    return;
+                }
+            } else if (repetirListaActiva && colaReproduccionNums.length > 0) {
+                const firstObj = himnosList.find(h => h.num === colaReproduccionNums[0]);
+                if (firstObj) {
+                    reproducirHimno(firstObj, true, true);
+                    return;
+                }
+            }
+        }
+
+        const lista = getFilteredList();
+        if (lista.length === 0) return;
+
+        let idxInFiltered = lista.findIndex(item => item.num === (currentHimno ? currentHimno.num : ''));
+        if (idxInFiltered !== -1 && idxInFiltered + 1 < lista.length) {
+            reproducirHimno(lista[idxInFiltered + 1], true);
+        } else {
+            let nextIdx = currentIndex + 1;
+            if (nextIdx >= himnosList.length) nextIdx = 0;
+            reproducirHimno(himnosList[nextIdx], true);
+        }
+    }
+
+    function prevHymn() {
+        if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
+            const pos = colaReproduccionNums.indexOf(currentHimno.num);
+            if (pos > 0) {
+                const prevObj = himnosList.find(h => h.num === colaReproduccionNums[pos - 1]);
+                if (prevObj) {
+                    reproducirHimno(prevObj, true, true);
+                    return;
+                }
+            } else if (repetirListaActiva && colaReproduccionNums.length > 0) {
+                const lastObj = himnosList.find(h => h.num === colaReproduccionNums[colaReproduccionNums.length - 1]);
+                if (lastObj) {
+                    reproducirHimno(lastObj, true, true);
+                    return;
+                }
+            }
+        }
+
+        const lista = getFilteredList();
+        if (lista.length === 0) return;
+
+        let idxInFiltered = lista.findIndex(item => item.num === (currentHimno ? currentHimno.num : ''));
+        if (idxInFiltered > 0) {
+            reproducirHimno(lista[idxInFiltered - 1], true);
+        } else {
+            let prevIdx = currentIndex - 1;
+            if (prevIdx < 0) prevIdx = himnosList.length - 1;
+            reproducirHimno(himnosList[prevIdx], true);
+        }
+    }
+
+    function handleMediaEnded() {
+        if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
+            const pos = colaReproduccionNums.indexOf(currentHimno.num);
+            if (pos !== -1 && pos + 1 < colaReproduccionNums.length) {
+                const nextObj = himnosList.find(h => h.num === colaReproduccionNums[pos + 1]);
+                if (nextObj) {
+                    reproducirHimno(nextObj, true, true);
+                    return;
+                }
+            } else if (repetirListaActiva && colaReproduccionNums.length > 0) {
+                const firstObj = himnosList.find(h => h.num === colaReproduccionNums[0]);
+                if (firstObj) {
+                    reproducirHimno(firstObj, true, true);
+                    return;
+                }
+            }
+            limpiarColaDeLista();
+        }
+
+        const autoPlayAll = document.getElementById('autoPlayAllCheckbox').checked;
+        if (autoPlayAll) {
+            const nextIdx = currentIndex + 1;
+            if (nextIdx < himnosList.length) {
+                reproducirHimno(himnosList[nextIdx], true, true);
+            } else {
+                stopHymn();
+            }
+        } else {
+            isUserPaused = true;
+            isCurrentlyPlaying = false;
+            hymnRowPlaybackActive = false;
+            actualizarBotonPlay();
+            renderList(getFilteredList());
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+        }
+    }
 
     /* --- CATEGORÍAS TEMÁTICAS Y SUBCATEGORÍAS DEL HIMNARIO ADVENTISTA --- */
-    const CATEGORIAS_HIMNARIO = [
+    const HIMNARIO_CATEGORIAS = [
         {
-            id: 'cat_culto',
-            nombre: 'El Culto',
-            inicio: 1,
-            fin: 60,
+            id: 'cat1',
+            titulo: 'Adoración y alabanza',
+            min: 1,
+            max: 60,
             subcategorias: [
-                { id: 'sub_adoracion', nombre: 'Adoración y alabanza', inicio: 1, fin: 37 },
-                { id: 'sub_apertura', nombre: 'Apertura del culto', inicio: 38, fin: 47 },
-                { id: 'sub_clausura', nombre: 'Clausura del culto', inicio: 48, fin: 60 }
+                { titulo: 'Culto y adoración', min: 1, max: 35 },
+                { titulo: 'Alabanza y gratitud', min: 36, max: 60 }
             ]
         },
         {
-            id: 'cat_dios_padre',
-            nombre: 'Dios el Padre',
-            inicio: 61,
-            fin: 100,
+            id: 'cat2',
+            titulo: 'El Dios Eterno',
+            min: 61,
+            max: 193,
             subcategorias: [
-                { id: 'sub_amor_dios', nombre: 'El amor de Dios', inicio: 61, fin: 70 },
-                { id: 'sub_majestad', nombre: 'Su majestad y poder', inicio: 71, fin: 87 },
-                { id: 'sub_fidelidad', nombre: 'Su fidelidad y providencia', inicio: 88, fin: 100 }
+                { titulo: 'La Trinidad', min: 61, max: 62 },
+                { titulo: 'Dios el Padre', min: 63, max: 76 },
+                { titulo: 'Jesucristo: Nacimiento', min: 77, max: 91 },
+                { titulo: 'Jesucristo: Vida y ministerio', min: 92, max: 97 },
+                { titulo: 'Jesucristo: Pasión y muerte', min: 98, max: 112 },
+                { titulo: 'Jesucristo: Resurrección y ascensión', min: 113, max: 119 },
+                { titulo: 'Jesucristo: Sacerdocio', min: 120, max: 123 },
+                { titulo: 'Jesucristo: Amor y carácter', min: 124, max: 138 },
+                { titulo: 'Jesucristo: Reino y señorío', min: 139, max: 150 },
+                { titulo: 'Jesucristo: Segunda venida', min: 151, max: 189 },
+                { titulo: 'El Espíritu Santo', min: 190, max: 193 }
             ]
         },
         {
-            id: 'cat_jesucristo',
-            nombre: 'Jesucristo',
-            inicio: 101,
-            fin: 189,
+            id: 'cat3',
+            titulo: 'Las Sagradas Escrituras',
+            min: 194,
+            max: 207,
             subcategorias: [
-                { id: 'sub_nacimiento', nombre: 'Su nacimiento', inicio: 101, fin: 112 },
-                { id: 'sub_vida', nombre: 'Su vida y ministerio', inicio: 113, fin: 119 },
-                { id: 'sub_pasion', nombre: 'Su pasión y muerte', inicio: 120, fin: 132 },
-                { id: 'sub_resurreccion', nombre: 'Su resurrección y ascensión', inicio: 133, fin: 141 },
-                { id: 'sub_sacerdocio', nombre: 'Su sacerdocio', inicio: 142, fin: 146 },
-                { id: 'sub_amor_cristo', nombre: 'El amor de Cristo', inicio: 147, fin: 159 },
-                { id: 'sub_segunda_venida', nombre: 'Su segunda venida', inicio: 160, fin: 189 }
+                { titulo: 'La Palabra de Dios', min: 194, max: 207 }
             ]
         },
         {
-            id: 'cat_espiritu_santo',
-            nombre: 'El Espíritu Santo',
-            inicio: 190,
-            fin: 202,
-            subcategorias: []
-        },
-        {
-            id: 'cat_santas_escrituras',
-            nombre: 'Las Santas Escrituras',
-            inicio: 203,
-            fin: 211,
-            subcategorias: []
-        },
-        {
-            id: 'cat_evangelio',
-            nombre: 'El Evangelio',
-            inicio: 212,
-            fin: 298,
+            id: 'cat4',
+            titulo: 'El Evangelio',
+            min: 208,
+            max: 332,
             subcategorias: [
-                { id: 'sub_llamamiento', nombre: 'Llamamiento', inicio: 212, fin: 236 },
-                { id: 'sub_arrepentimiento', nombre: 'Arrepentimiento y confesión', inicio: 237, fin: 247 },
-                { id: 'sub_fe_confianza', nombre: 'Fe y confianza', inicio: 248, fin: 263 },
-                { id: 'sub_perdon', nombre: 'Perdón', inicio: 264, fin: 271 },
-                { id: 'sub_gozo_paz', nombre: 'Gozo y paz', inicio: 272, fin: 287 },
-                { id: 'sub_salvacion', nombre: 'Salvación y redención', inicio: 288, fin: 298 }
+                { titulo: 'Invitación y llamado', min: 208, max: 237 },
+                { titulo: 'Arrepentimiento y conversión', min: 238, max: 263 },
+                { titulo: 'Perdón y justificación', min: 264, max: 277 },
+                { titulo: 'Consagración', min: 278, max: 300 },
+                { titulo: 'Bautismo', min: 301, max: 304 },
+                { titulo: 'Salvación y redención', min: 305, max: 332 }
             ]
         },
         {
-            id: 'cat_vida_cristiana',
-            nombre: 'La Vida Cristiana',
-            inicio: 299,
-            fin: 530,
+            id: 'cat5',
+            titulo: 'La vida cristiana',
+            min: 333,
+            max: 493,
             subcategorias: [
-                { id: 'sub_amor_cristo_vc', nombre: 'Amor por Cristo', inicio: 299, fin: 311 },
-                { id: 'sub_consagracion', nombre: 'Consagración', inicio: 312, fin: 335 },
-                { id: 'sub_vida_santa', nombre: 'La vida santa', inicio: 336, fin: 353 },
-                { id: 'sub_comunion_oracion', nombre: 'Comunión y oración', inicio: 354, fin: 382 },
-                { id: 'sub_gratitud', nombre: 'Gratitud', inicio: 383, fin: 392 },
-                { id: 'sub_valor_fidelidad', nombre: 'Valor y fidelidad', inicio: 393, fin: 416 },
-                { id: 'sub_peregrinacion', nombre: 'Peregrinación', inicio: 417, fin: 432 },
-                { id: 'sub_esperanza_consuelo', nombre: 'Esperanza y consuelo', inicio: 433, fin: 461 },
-                { id: 'sub_la_patria', nombre: 'La patria celestial', inicio: 462, fin: 484 },
-                { id: 'sub_servicio_testimonio', nombre: 'Servicio y testimonio', inicio: 485, fin: 511 },
-                { id: 'sub_mayordomia', nombre: 'Mayordomía', inicio: 512, fin: 517 },
-                { id: 'sub_enfermedad', nombre: 'Enfermedad y sanidad', inicio: 518, fin: 521 },
-                { id: 'sub_muerte_resurreccion', nombre: 'Muerte y resurrección', inicio: 522, fin: 530 }
+                { titulo: 'Gozo y paz', min: 333, max: 358 },
+                { titulo: 'Fe y confianza', min: 359, max: 400 },
+                { titulo: 'Comunión y oración', min: 401, max: 432 },
+                { titulo: 'Santificación y crecimiento', min: 433, max: 446 },
+                { titulo: 'Obediencia y servicio', min: 447, max: 461 },
+                { titulo: 'Amor fraternal', min: 462, max: 469 },
+                { titulo: 'Guía y cuidado divino', min: 470, max: 479 },
+                { titulo: 'Peregrinaje y esperanza', min: 480, max: 493 }
             ]
         },
         {
-            id: 'cat_iglesia_doctrinas',
-            nombre: 'La Iglesia y Doctrinas',
-            inicio: 531,
-            fin: 613,
+            id: 'cat6',
+            titulo: 'La iglesia y sus doctrinas',
+            min: 494,
+            max: 551,
             subcategorias: [
-                { id: 'sub_la_iglesia', nombre: 'La iglesia', inicio: 531, fin: 535 },
-                { id: 'sub_el_sabado', nombre: 'El sábado', inicio: 536, fin: 547 },
-                { id: 'sub_bautismo', nombre: 'Bautismo', inicio: 548, fin: 551 },
-                { id: 'sub_santa_cena', nombre: 'Santa Cena', inicio: 552, fin: 557 },
-                { id: 'sub_hogar_familia', nombre: 'Hogar y familia', inicio: 558, fin: 564 },
-                { id: 'sub_ninos_jovenes', nombre: 'Niños y jóvenes', inicio: 565, fin: 583 },
-                { id: 'sub_ocasiones', nombre: 'Ocasiones especiales', inicio: 584, fin: 604 },
-                { id: 'sub_amén_respuestas', nombre: 'Amén y respuestas', inicio: 605, fin: 613 }
+                { titulo: 'La iglesia y su misión', min: 494, max: 511 },
+                { titulo: 'El sábado', min: 512, max: 525 },
+                { titulo: 'La Santa Cena', min: 526, max: 534 },
+                { titulo: 'Mayordomía y ofrendas', min: 535, max: 540 },
+                { titulo: 'Muerte y resurrección', min: 541, max: 544 },
+                { titulo: 'La patria celestial', min: 545, max: 551 }
+            ]
+        },
+        {
+            id: 'cat7',
+            titulo: 'Himnos para ocasiones especiales',
+            min: 552,
+            max: 603,
+            subcategorias: [
+                { titulo: 'Culto matutino', min: 552, max: 557 },
+                { titulo: 'Culto vespertino', min: 558, max: 569 },
+                { titulo: 'Hogar y familia', min: 570, max: 580 },
+                { titulo: 'Matrimonio', min: 581, max: 583 },
+                { titulo: 'Dedicación de niños', min: 584, max: 586 },
+                { titulo: 'Niños y jóvenes', min: 587, max: 597 },
+                { titulo: 'Año nuevo y aniversarios', min: 598, max: 603 }
+            ]
+        },
+        {
+            id: 'cat8',
+            titulo: 'Amén y respuestas',
+            min: 604,
+            max: 613,
+            subcategorias: [
+                { titulo: 'Respuestas congregacionales y Amén', min: 604, max: 613 }
             ]
         }
     ];
 
+    let modoCategoriasAbierto = false;
     let categoriaSeleccionada = null;
     let subcategoriaSeleccionada = null;
-    let mostrandoIndiceCategorias = false;
-
-    function actualizarBotonCategoriasUI() {
-        const btn = document.getElementById('btnTabCategorias');
-        if (!btn) return;
-        const activo = mostrandoIndiceCategorias || Boolean(categoriaSeleccionada);
-        btn.classList.toggle('active', activo);
-        if (categoriaSeleccionada) {
-            btn.textContent = subcategoriaSeleccionada ? subcategoriaSeleccionada.nombre : categoriaSeleccionada.nombre;
-        } else {
-            btn.textContent = 'Categorías';
-        }
-    }
 
     function abrirVistaCategorias() {
-        if (mostrandoIndiceCategorias || categoriaSeleccionada) {
-            categoriaSeleccionada = null;
-            subcategoriaSeleccionada = null;
-            mostrandoIndiceCategorias = false;
-            actualizarBotonCategoriasUI();
-            renderList(getFilteredList());
+        if (modoCategoriasAbierto && !categoriaSeleccionada) {
+            cerrarVistaCategorias();
             return;
         }
-        mostrandoIndiceCategorias = true;
+        modoCategoriasAbierto = true;
         categoriaSeleccionada = null;
         subcategoriaSeleccionada = null;
-        actualizarBotonCategoriasUI();
-        renderIndiceCategorias();
+        actualizarEstadoBotonCategorias();
+        renderizarGridCategorias();
     }
 
-    function seleccionarCategoria(catId, subId = null) {
-        const cat = CATEGORIAS_HIMNARIO.find(c => c.id === catId) || null;
+    function cerrarVistaCategorias() {
+        modoCategoriasAbierto = false;
+        categoriaSeleccionada = null;
+        subcategoriaSeleccionada = null;
+        actualizarEstadoBotonCategorias();
+        renderList(getFilteredList());
+    }
+
+    function seleccionarCategoria(catId, subIndex = null) {
+        const cat = HIMNARIO_CATEGORIAS.find(c => c.id === catId);
+        if (!cat) return;
+        modoCategoriasAbierto = true;
         categoriaSeleccionada = cat;
-        subcategoriaSeleccionada = (cat && subId)
-            ? (cat.subcategorias.find(s => s.id === subId) || null)
+        subcategoriaSeleccionada = (subIndex !== null && cat.subcategorias && cat.subcategorias[subIndex])
+            ? cat.subcategorias[subIndex]
             : null;
-        mostrandoIndiceCategorias = false;
-        actualizarBotonCategoriasUI();
+        actualizarEstadoBotonCategorias();
         renderList(getFilteredList());
         const ul = document.getElementById('playlist');
         if (ul) ul.scrollTop = 0;
     }
 
-    function volverAlIndiceCategorias() {
-        categoriaSeleccionada = null;
-        subcategoriaSeleccionada = null;
-        mostrandoIndiceCategorias = true;
-        actualizarBotonCategoriasUI();
-        renderIndiceCategorias();
+    function seleccionarSubcategoria(subIndex) {
+        if (!categoriaSeleccionada) return;
+        if (subIndex === null || subIndex === -1) {
+            subcategoriaSeleccionada = null;
+        } else if (categoriaSeleccionada.subcategorias && categoriaSeleccionada.subcategorias[subIndex]) {
+            subcategoriaSeleccionada = categoriaSeleccionada.subcategorias[subIndex];
+        }
+        renderList(getFilteredList());
+        const ul = document.getElementById('playlist');
+        if (ul) ul.scrollTop = 0;
     }
 
-    function renderIndiceCategorias() {
+    function actualizarEstadoBotonCategorias() {
+        const btn = document.getElementById('btnTabCategorias');
+        if (!btn) return;
+        if (modoCategoriasAbierto || categoriaSeleccionada) {
+            btn.classList.add('active');
+        } else {
+            btn.classList.remove('active');
+        }
+    }
+
+    function renderizarGridCategorias() {
         const ul = document.getElementById('playlist');
         if (!ul) return;
         ul.innerHTML = '';
 
+        const header = document.createElement('div');
+        header.className = 'cat-active-panel';
+        header.innerHTML = `
+            <div class="cat-active-top">
+                <span><strong>Explorar por Categorías</strong> (613 himnos)</span>
+                <button type="button" class="cat-back-btn" onclick="cerrarVistaCategorias()">Ver todos</button>
+            </div>
+        `;
+        ul.appendChild(header);
+
         const grid = document.createElement('div');
         grid.className = 'cat-grid';
 
-        CATEGORIAS_HIMNARIO.forEach(cat => {
+        HIMNARIO_CATEGORIAS.forEach(cat => {
             const card = document.createElement('div');
             card.className = 'cat-card';
             card.setAttribute('role', 'button');
             card.setAttribute('tabindex', '0');
 
-            const header = document.createElement('div');
-            header.className = 'cat-card-header';
-            header.innerHTML = `<span class="cat-card-title">${escapeHtml(cat.nombre)}</span><span class="cat-card-range">${cat.inicio} – ${cat.fin}</span>`;
-            card.appendChild(header);
+            const subsHtml = (cat.subcategorias || []).map((sub, sIdx) => `
+                <button type="button" class="cat-chip-mini" data-sub="${sIdx}" title="Himnos ${sub.min} al ${sub.max}">
+                    ${sub.titulo} (${sub.min}-${sub.max})
+                </button>
+            `).join('');
 
-            if (cat.subcategorias && cat.subcategorias.length > 0) {
-                const chipsWrap = document.createElement('div');
-                chipsWrap.className = 'cat-chips-preview';
-                cat.subcategorias.forEach(sub => {
-                    const chip = document.createElement('button');
-                    chip.type = 'button';
-                    chip.className = 'cat-chip-mini';
-                    chip.textContent = `${sub.nombre} (${sub.inicio}-${sub.fin})`;
-                    chip.onclick = (e) => {
-                        e.stopPropagation();
-                        seleccionarCategoria(cat.id, sub.id);
-                    };
-                    chipsWrap.appendChild(chip);
-                });
-                card.appendChild(chipsWrap);
-            }
+            card.innerHTML = `
+                <div class="cat-card-header">
+                    <span class="cat-card-title">${cat.titulo}</span>
+                    <span class="cat-card-range">Himnos ${cat.min} – ${cat.max}</span>
+                </div>
+                <div class="cat-chips-preview">${subsHtml}</div>
+            `;
 
-            card.onclick = () => seleccionarCategoria(cat.id, null);
+            card.onclick = (e) => {
+                const subBtn = e.target.closest('.cat-chip-mini');
+                if (subBtn) {
+                    e.stopPropagation();
+                    seleccionarCategoria(cat.id, Number(subBtn.dataset.sub));
+                } else {
+                    seleccionarCategoria(cat.id, null);
+                }
+            };
+
             card.onkeydown = (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     seleccionarCategoria(cat.id, null);
                 }
             };
+
             grid.appendChild(card);
         });
 
         ul.appendChild(grid);
+        ul.scrollTop = 0;
     }
 
     /* --- MODO SOLO AUDIO (PORTADA DEL HIMNO) --- */
     let soloAudioActivo = false;
-
-    function estaProyectandoExterno() {
-        const chk = document.getElementById('secondaryScreenCheckbox');
-        return Boolean(chk && chk.checked);
-    }
-
-    function sincronizarCuerpoSoloAudio() {
-        const proyectando = estaProyectandoExterno();
-        const activo = soloAudioActivo || proyectando;
-        document.body.classList.toggle('solo-audio-mode', soloAudioActivo);
-        document.body.classList.toggle('projecting-external', proyectando);
-
-        const hayHimnoActivo = Boolean(currentHimno && (isCurrentlyPlaying || !isUserPaused || hymnRowPlaybackActive));
-        document.body.classList.toggle('has-active-hymn', hayHimnoActivo);
-
-        const btn = document.getElementById('btnSoloAudio');
-        if (btn) btn.classList.toggle('active', soloAudioActivo);
-
-        if (activo && hayHimnoActivo) {
-            actualizarPortadaSoloAudio(currentHimno);
-        } else if (!hayHimnoActivo) {
-            const poster = document.getElementById('posterOverlay');
-            if (poster) poster.style.display = 'flex';
-        }
-    }
-
-    function actualizarPortadaSoloAudio(h) {
-        if (!h) return;
-        const n = parseInt(h.num, 10);
-        const badge = document.getElementById('soloHymnBadge');
-        const titleEl = document.getElementById('soloHymnTitle');
-        const img = document.getElementById('soloAudioCover');
-
-        if (badge) badge.textContent = `HIMNO ${n}`;
-        if (titleEl) titleEl.textContent = h.title || `Himno ${n}`;
-
-        if (img) {
-            img.classList.remove('loaded');
-            const candidatos = [
-                `${CLOUDFLARE_R2_URL}/Portadas/${h.num}.jpg`,
-                `${CLOUDFLARE_R2_URL}/Portadas/${n}.jpg`,
-                `${CLOUDFLARE_R2_URL}/Portadas/${h.num}.webp`,
-                `${CLOUDFLARE_R2_URL}/Portadas/${n}.webp`,
-                `${GITHUB_PAGES_BASE}/portadas/${h.num}.jpg`
-            ];
-            let idx = 0;
-            img.onload = () => img.classList.add('loaded');
-            img.onerror = () => {
-                idx++;
-                if (idx < candidatos.length) {
-                    img.src = candidatos[idx];
-                } else {
-                    img.classList.remove('loaded');
-                }
-            };
-            img.src = candidatos[0];
-        }
-    }
+    let soloAudioCoverRequestId = 0;
 
     function toggleSoloAudio() {
         soloAudioActivo = !soloAudioActivo;
+        const btn = document.getElementById('btnSoloAudio');
+        if (btn) btn.classList.toggle('active', soloAudioActivo);
+
         sincronizarCuerpoSoloAudio();
-        if (!soloAudioActivo && !estaProyectandoExterno() && currentHimno) {
+        actualizarPortadaSoloAudio();
+
+        if (!soloAudioActivo && currentHimno && !document.getElementById('secondaryScreenCheckbox').checked) {
             reproducirHimno(currentHimno, isCurrentlyPlaying, true);
         }
     }
 
-    function seleccionarHimnoSinReproducir(item, idxInFiltered, options = {}) {
-        const { preserveAudio = false, scrollIntoView = false } = options;
-        currentIndex = idxInFiltered;
-
-        if (!preserveAudio) {
-            currentHimno = item;
-            hymnRowPlaybackActive = false;
-            document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(item);
-            if (soloAudioActivo || estaProyectandoExterno()) actualizarPortadaSoloAudio(item);
-        }
-
-        const ul = document.getElementById('playlist');
-        if (ul) {
-            ul.querySelectorAll('.playlist-item').forEach(row => {
-                row.classList.toggle('selected', row.dataset.num === item.num);
+    function sincronizarCuerpoSoloAudio() {
+        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked);
+        document.body.classList.toggle('solo-audio-mode', soloAudioActivo);
+        document.body.classList.toggle('projecting-external', hayProyectorExterno);
+        document.body.classList.toggle('has-active-hymn', Boolean(currentHimno));
+        if (soloAudioActivo || hayProyectorExterno) {
+            ['myMedia1', 'myMedia2'].forEach(id => {
+                const v = document.getElementById(id);
+                if (v) {
+                    v.pause();
+                    v.removeAttribute('src');
+                    v.dataset.loadedUrl = '';
+                }
             });
-            if (scrollIntoView) {
-                const targetRow = ul.querySelector(`.playlist-item[data-num="${item.num}"]`);
-                if (targetRow) targetRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-            }
         }
     }
 
-    /* --- FILTRADO Y RENDERIZADO DE LISTA --- */
+    function actualizarPortadaSoloAudio() {
+        sincronizarCuerpoSoloAudio();
+        const coverImg = document.getElementById('soloAudioCover');
+        const badgeEl = document.getElementById('soloHymnBadge');
+        const titleEl = document.getElementById('soloHymnTitle');
+        if (!coverImg) return;
+
+        coverImg.classList.remove('loaded');
+        coverImg.removeAttribute('src');
+
+        if (!currentHimno) {
+            if (badgeEl) badgeEl.textContent = 'HIMNO';
+            if (titleEl) titleEl.textContent = '';
+            return;
+        }
+
+        const numInt = parseInt(currentHimno.num, 10);
+        if (badgeEl) badgeEl.textContent = `HIMNO ${numInt}`;
+        if (titleEl) titleEl.textContent = currentHimno.title || '';
+
+        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked);
+        if (!soloAudioActivo && !hayProyectorExterno) return;
+
+        const reqId = ++soloAudioCoverRequestId;
+        const candidates = [
+            `${CLOUDFLARE_R2_URL}/Portadas/${currentHimno.num}.jpg`,
+            `${CLOUDFLARE_R2_URL}/Portadas/${currentHimno.num}.png`,
+            `${CLOUDFLARE_R2_URL}/Portadas/${currentHimno.num}.webp`,
+            `${CLOUDFLARE_R2_URL}/Portadas/${numInt}.jpg`,
+            `${CLOUDFLARE_R2_URL}/Portadas/${numInt}.png`,
+            `${CLOUDFLARE_R2_URL}/Portadas/${numInt}.webp`
+        ];
+
+        let idx = 0;
+        const probarSiguientePortada = () => {
+            if (reqId !== soloAudioCoverRequestId || idx >= candidates.length) return;
+            const url = candidates[idx++];
+            const tester = new Image();
+            tester.onload = () => {
+                if (reqId !== soloAudioCoverRequestId) return;
+                coverImg.src = url;
+                coverImg.classList.add('loaded');
+            };
+            tester.onerror = probarSiguientePortada;
+            tester.src = url;
+        };
+        probarSiguientePortada();
+    }
+
+    /* --- FILTRADO DE LISTA Y RENDERIZADO --- */
     function getFilteredList() {
+        const searchInput = document.getElementById('searchInput');
+        const rawVal = searchInput ? searchInput.value.trim() : '';
+        const val = removeAccents(rawVal.toLowerCase());
+
         let baseList = obtenerHimnosDeVista(vistaListaActual);
 
         if (categoriaSeleccionada) {
             const rango = subcategoriaSeleccionada || categoriaSeleccionada;
             baseList = baseList.filter(h => {
                 const n = parseInt(h.num, 10);
-                return n >= rango.inicio && n <= rango.fin;
+                return n >= rango.min && n <= rango.max;
             });
         }
 
-        const rawInput = document.getElementById('searchInput').value;
-        const term = removeAccents(rawInput.toLowerCase().trim());
-        if (!term) return baseList;
-
+        if (!val) return baseList;
         return baseList.filter(h => {
-            const numClean = String(parseInt(h.num, 10));
-            const numPad = h.num;
-            const titleNorm = removeAccents(h.title.toLowerCase());
-            return numClean.includes(term) || numPad.includes(term) || titleNorm.includes(term);
+            const numMatch = h.num.includes(val) || String(parseInt(h.num, 10)).includes(val);
+            const titleMatch = h.title && removeAccents(h.title.toLowerCase()).includes(val);
+            return numMatch || titleMatch;
         });
     }
 
     function filtrarHimnos() {
-        if (mostrandoIndiceCategorias) {
-            mostrandoIndiceCategorias = false;
-            actualizarBotonCategoriasUI();
+        const searchVal = (document.getElementById('searchInput')?.value || '').trim();
+        if (modoCategoriasAbierto && !categoriaSeleccionada && searchVal) {
+            modoCategoriasAbierto = false;
+            actualizarEstadoBotonCategorias();
         }
         renderList(getFilteredList());
     }
 
+    function manejarTeclaBusqueda(event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const lista = getFilteredList();
+            if (lista.length > 0) {
+                reproducirHimno(lista[0], true);
+                document.getElementById('searchInput').blur();
+            }
+        }
+    }
+
     function renderList(lista) {
-        if (mostrandoIndiceCategorias) {
-            renderIndiceCategorias();
+        if (modoCategoriasAbierto && !categoriaSeleccionada) {
+            renderizarGridCategorias();
             return;
         }
+
         const ul = document.getElementById('playlist');
         ul.innerHTML = '';
 
         if (categoriaSeleccionada) {
-            const panel = document.createElement('div');
-            panel.className = 'cat-active-panel';
+            const cat = categoriaSeleccionada;
+            const rangoActual = subcategoriaSeleccionada || cat;
+            const banner = document.createElement('div');
+            banner.className = 'cat-active-panel';
 
-            const topRow = document.createElement('div');
-            topRow.className = 'cat-active-top';
-            const rangoActual = subcategoriaSeleccionada || categoriaSeleccionada;
-            const subLabel = subcategoriaSeleccionada ? ` · ${escapeHtml(subcategoriaSeleccionada.nombre)}` : '';
-            topRow.innerHTML = `<span><strong>${escapeHtml(categoriaSeleccionada.nombre)}</strong>${subLabel} (${rangoActual.inicio}–${rangoActual.fin})</span><button type="button" class="cat-back-btn" onclick="volverAlIndiceCategorias()">← Categorías</button>`;
-            panel.appendChild(topRow);
+            const subsPills = (cat.subcategorias && cat.subcategorias.length > 1)
+                ? `<div class="cat-sub-bar">
+                    <button type="button" class="cat-sub-pill ${!subcategoriaSeleccionada ? 'active' : ''}" onclick="seleccionarSubcategoria(null)">
+                        Todos (${cat.min}-${cat.max})
+                    </button>
+                    ${cat.subcategorias.map((sub, idx) => `
+                        <button type="button" class="cat-sub-pill ${subcategoriaSeleccionada === sub ? 'active' : ''}" onclick="seleccionarSubcategoria(${idx})">
+                            ${sub.titulo} (${sub.min}-${sub.max})
+                        </button>
+                    `).join('')}
+                   </div>`
+                : '';
 
-            if (categoriaSeleccionada.subcategorias && categoriaSeleccionada.subcategorias.length > 0) {
-                const subBar = document.createElement('div');
-                subBar.className = 'cat-sub-bar';
-
-                const btnTodos = document.createElement('button');
-                btnTodos.type = 'button';
-                btnTodos.className = 'cat-sub-pill' + (!subcategoriaSeleccionada ? ' active' : '');
-                btnTodos.textContent = `Todos (${categoriaSeleccionada.inicio}-${categoriaSeleccionada.fin})`;
-                btnTodos.onclick = () => seleccionarCategoria(categoriaSeleccionada.id, null);
-                subBar.appendChild(btnTodos);
-
-                categoriaSeleccionada.subcategorias.forEach(sub => {
-                    const pill = document.createElement('button');
-                    pill.type = 'button';
-                    pill.className = 'cat-sub-pill' + (subcategoriaSeleccionada && subcategoriaSeleccionada.id === sub.id ? ' active' : '');
-                    pill.textContent = `${sub.nombre} (${sub.inicio}-${sub.fin})`;
-                    pill.onclick = () => seleccionarCategoria(categoriaSeleccionada.id, sub.id);
-                    subBar.appendChild(pill);
-                });
-
-                panel.appendChild(subBar);
-            }
-
-            ul.appendChild(panel);
+            banner.innerHTML = `
+                <div class="cat-active-top">
+                    <span><strong>${cat.titulo}</strong>${subcategoriaSeleccionada ? ' › ' + subcategoriaSeleccionada.titulo : ''} · Himnos ${rangoActual.min}–${rangoActual.max}</span>
+                    <button type="button" class="cat-back-btn" onclick="abrirVistaCategorias()">← Categorías</button>
+                </div>
+                ${subsPills}
+            `;
+            ul.appendChild(banner);
         }
 
-        if (!lista || lista.length === 0) {
+        const esListaEditable = (vistaListaActual !== 'all' && vistaListaActual !== 'offline_saved') && !(document.getElementById('searchInput').value.trim());
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
+
+        if (lista.length === 0) {
             const emptyLi = document.createElement('li');
-            emptyLi.style.cssText = 'padding: 28px 16px; text-align: center; color: var(--text-muted); font-size: 0.85rem;';
+            emptyLi.style.cssText = 'padding: 28px 16px; text-align: center; color: var(--text-muted); font-size: 0.84rem;';
             emptyLi.innerText = vistaListaActual === 'offline_saved'
-                ? 'Aún no has guardado himnos en este modo para escuchar sin conexión.'
-                : 'No hay himnos en esta vista.';
+                ? `No tienes himnos guardados sin conexión en modo ${isInst ? 'Instrumental' : 'Cantado'}. Usa el botón ↓ en cualquier himno.`
+                : (vistaListaActual === 'all' ? 'No se encontraron himnos con esa búsqueda.' : 'Esta lista no tiene himnos todavía. Usa el botón + en cualquier himno para agregarlo.');
             ul.appendChild(emptyLi);
             return;
         }
 
-        const esVistaOrdenable = (vistaListaActual !== 'all' && vistaListaActual !== 'offline_saved' && !document.getElementById('searchInput').value.trim());
-        const isInst = document.getElementById('instrumentalCheckbox').checked;
-
-        lista.forEach((item, idxInFiltered) => {
+        const fragment = document.createDocumentFragment();
+        lista.forEach((h, idx) => {
             const li = document.createElement('li');
-            li.className = 'playlist-item';
-            li.dataset.num = item.num;
-            if (currentHimno && currentHimno.num === item.num) {
-                li.classList.add('active');
-                currentIndex = idxInFiltered;
-            }
+            const isSelectedRow = Boolean(currentHimno && currentHimno.num === h.num);
+            const showDualControls = isSelectedRow && hymnRowPlaybackActive;
 
-            const isActiveRow = Boolean(currentHimno && currentHimno.num === item.num);
-            const showDualRowControls = isActiveRow && hymnRowPlaybackActive;
+            li.className = 'playlist-item'
+                + (isSelectedRow ? ' selected' : '')
+                + (showDualControls ? ' active row-playing-controls' : '');
+            li.dataset.num = h.num;
 
-            if (showDualRowControls) {
-                li.classList.add('row-playing-controls');
+            const fav = esFavorito(h.num);
+            const isSaved = estaHimnoGuardadoEnLocal(h, isInst);
+            const isDownloading = estaHimnoDescargandoEnLocal(h, isInst);
 
+            if (showDualControls) {
                 const dualWrap = document.createElement('div');
                 dualWrap.className = 'row-dual-controls';
 
                 const toggleRowBtn = document.createElement('button');
                 toggleRowBtn.type = 'button';
                 toggleRowBtn.className = 'row-ctrl-btn row-btn-toggle';
-                toggleRowBtn.title = isCurrentlyPlaying ? 'Pausar' : 'Continuar reproduciendo';
                 toggleRowBtn.innerHTML = isCurrentlyPlaying ? ICON_PAUSE : ICON_PLAY;
+                toggleRowBtn.title = isCurrentlyPlaying ? 'Pausar' : 'Reanudar';
                 toggleRowBtn.onclick = (e) => {
                     e.stopPropagation();
-                    clearTimeout(clickTimer);
                     togglePlay();
                 };
 
                 const stopRowBtn = document.createElement('button');
                 stopRowBtn.type = 'button';
                 stopRowBtn.className = 'row-ctrl-btn row-btn-stop';
-                stopRowBtn.title = 'Detener';
                 stopRowBtn.innerHTML = ICON_STOP_ROW;
+                stopRowBtn.title = 'Detener reproducción';
                 stopRowBtn.onclick = (e) => {
                     e.stopPropagation();
-                    clearTimeout(clickTimer);
                     stopHymn();
                 };
 
@@ -7076,872 +7432,176 @@
             } else {
                 const bullet = document.createElement('span');
                 bullet.className = 'play-bullet';
-                bullet.title = 'Reproducir himno';
+                bullet.title = 'Reproducir himno ahora';
                 bullet.onclick = (e) => {
                     e.stopPropagation();
-                    clearTimeout(clickTimer);
-                    currentIndex = idxInFiltered;
-                    if (vistaListaActual !== 'all' && vistaListaActual !== 'offline_saved') {
-                        activarColaDeLista(lista.map(h => h.num), obtenerNombreVista(vistaListaActual));
-                    } else {
-                        limpiarColaDeLista();
+                    if (clickTimer) {
+                        clearTimeout(clickTimer);
+                        clickTimer = null;
                     }
-                    reproducirHimno(item, true, true);
+                    reproducirHimno(h, true);
                 };
                 li.appendChild(bullet);
             }
 
             const numSpan = document.createElement('span');
             numSpan.className = 'hymn-num-tag';
-            numSpan.textContent = String(parseInt(item.num, 10));
+            numSpan.textContent = parseInt(h.num, 10);
+            li.appendChild(numSpan);
 
             const titleSpan = document.createElement('span');
             titleSpan.className = 'hymn-item-title';
-            titleSpan.textContent = item.title || '';
+            titleSpan.textContent = h.title || `Himno ${parseInt(h.num, 10)}`;
+            li.appendChild(titleSpan);
 
             const actionsDiv = document.createElement('div');
             actionsDiv.className = 'hymn-item-actions';
 
-            const isSavedLocal = estaHimnoGuardadoEnLocal(item, isInst);
-            const isDownloadingLocal = estaHimnoDescargandoEnLocal(item, isInst);
-
-            const offlineBtn = document.createElement('button');
-            offlineBtn.className = 'btn-item-icon' + (isSavedLocal ? ' saved-local' : '') + (isDownloadingLocal ? ' downloading-local' : '');
-            offlineBtn.innerHTML = isSavedLocal ? ICON_CHECK : ICON_DOWNLOAD;
-            offlineBtn.title = isSavedLocal
-                ? 'Guardado sin conexión (clic para quitar)'
-                : (isDownloadingLocal ? 'Descargando...' : 'Guardar para usar sin conexión');
-            offlineBtn.onclick = (e) => toggleGuardarHimnoLocal(item, e);
+            const dlBtn = document.createElement('button');
+            dlBtn.className = 'btn-item-icon' + (isSaved ? ' saved-local' : (isDownloading ? ' downloading-local' : ''));
+            dlBtn.innerHTML = isSaved ? ICON_CHECK : ICON_DOWNLOAD;
+            dlBtn.title = isSaved
+                ? `Guardado sin conexión (${isInst ? 'Instrumental' : 'Cantado'}) - Clic para eliminar`
+                : `Guardar en dispositivo para usar sin internet (${isInst ? 'Instrumental' : 'Cantado'})`;
+            dlBtn.onclick = (e) => toggleGuardarHimnoLocal(h, e);
+            actionsDiv.appendChild(dlBtn);
 
             const mp4Btn = document.createElement('button');
             mp4Btn.type = 'button';
             mp4Btn.className = 'btn-dl-mp4';
             mp4Btn.innerHTML = ICON_MP4;
-            mp4Btn.title = 'Descargar video MP4 para compartir';
-            mp4Btn.setAttribute('aria-label', 'Descargar video MP4');
-            mp4Btn.onclick = (e) => descargarHimnoMp4(item, e);
-
-            const favBtn = document.createElement('button');
-            const favActive = esFavorito(item.num);
-            favBtn.className = 'btn-item-icon' + (favActive ? ' fav-active' : '');
-            favBtn.innerHTML = favActive ? ICON_STAR_FILLED : ICON_STAR_OUTLINE;
-            favBtn.title = favActive ? 'Quitar de Favoritos' : 'Agregar a Favoritos';
-            favBtn.onclick = (e) => toggleFavorito(item.num, e);
-
-            const addPlBtn = document.createElement('button');
-            addPlBtn.className = 'btn-item-icon';
-            addPlBtn.innerHTML = ICON_PLUS;
-            addPlBtn.title = 'Agregar a una lista de reproducción';
-            addPlBtn.onclick = (e) => abrirModalAgregarLista(item.num, e);
-
-            actionsDiv.appendChild(offlineBtn);
+            mp4Btn.title = `Descargar video MP4 (${isInst ? 'Instrumental' : 'Cantado'})`;
+            mp4Btn.onclick = (e) => descargarHimnoMp4(h, e);
             actionsDiv.appendChild(mp4Btn);
-            actionsDiv.appendChild(favBtn);
-            actionsDiv.appendChild(addPlBtn);
 
-            if (esVistaOrdenable) {
+            if (esListaEditable) {
                 const upBtn = document.createElement('button');
                 upBtn.className = 'btn-item-icon';
                 upBtn.innerHTML = ICON_UP;
-                upBtn.title = 'Subir posición';
-                upBtn.disabled = (idxInFiltered === 0);
-                upBtn.style.opacity = (idxInFiltered === 0) ? '0.3' : '1';
-                upBtn.onclick = (e) => moverItemEnVista(item.num, -1, e);
+                upBtn.title = 'Subir';
+                upBtn.disabled = (idx === 0);
+                upBtn.style.opacity = (idx === 0) ? '0.25' : '1';
+                upBtn.onclick = (e) => moverItemEnVista(h.num, -1, e);
+                actionsDiv.appendChild(upBtn);
 
                 const downBtn = document.createElement('button');
                 downBtn.className = 'btn-item-icon';
                 downBtn.innerHTML = ICON_DOWN;
-                downBtn.title = 'Bajar posición';
-                downBtn.disabled = (idxInFiltered === lista.length - 1);
-                downBtn.style.opacity = (idxInFiltered === lista.length - 1) ? '0.3' : '1';
-                downBtn.onclick = (e) => moverItemEnVista(item.num, 1, e);
+                downBtn.title = 'Bajar';
+                downBtn.disabled = (idx === lista.length - 1);
+                downBtn.style.opacity = (idx === lista.length - 1) ? '0.25' : '1';
+                downBtn.onclick = (e) => moverItemEnVista(h.num, 1, e);
+                actionsDiv.appendChild(downBtn);
 
                 const delBtn = document.createElement('button');
                 delBtn.className = 'btn-item-icon danger';
                 delBtn.innerHTML = ICON_CLOSE;
                 delBtn.title = 'Quitar de esta lista';
-                delBtn.onclick = (e) => quitarItemDeVistaActual(item.num, e);
-
-                actionsDiv.appendChild(upBtn);
-                actionsDiv.appendChild(downBtn);
+                delBtn.onclick = (e) => quitarItemDeVistaActual(h.num, e);
                 actionsDiv.appendChild(delBtn);
+            } else {
+                const favBtn = document.createElement('button');
+                favBtn.className = 'btn-item-icon' + (fav ? ' fav-active' : '');
+                favBtn.innerHTML = fav ? ICON_STAR_FILLED : ICON_STAR_OUTLINE;
+                favBtn.title = fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos';
+                favBtn.onclick = (e) => toggleFavorito(h.num, e);
+                actionsDiv.appendChild(favBtn);
+
+                const addBtn = document.createElement('button');
+                addBtn.className = 'btn-item-icon';
+                addBtn.innerHTML = ICON_PLUS;
+                addBtn.title = 'Agregar a una lista de reproducción';
+                addBtn.onclick = (e) => abrirModalAgregarLista(h.num, e);
+                actionsDiv.appendChild(addBtn);
             }
 
-            li.appendChild(numSpan);
-            li.appendChild(titleSpan);
             li.appendChild(actionsDiv);
 
-            li.onclick = () => {
-                clearTimeout(clickTimer);
-                clickTimer = setTimeout(() => {
-                    seleccionarHimnoSinReproducir(item, idxInFiltered, {
-                        preserveAudio: isCurrentlyPlaying,
-                        scrollIntoView: false
-                    });
-                }, 220);
-            };
+            li.onclick = (e) => {
+                if (e.target.closest('.hymn-item-actions') || e.target.closest('.play-bullet') || e.target.closest('.row-dual-controls')) return;
 
-            li.ondblclick = () => {
-                clearTimeout(clickTimer);
-                currentIndex = idxInFiltered;
-                if (vistaListaActual !== 'all' && vistaListaActual !== 'offline_saved') {
-                    activarColaDeLista(lista.map(h => h.num), obtenerNombreVista(vistaListaActual));
+                if (clickTimer) {
+                    clearTimeout(clickTimer);
+                    clickTimer = null;
+                    reproducirHimno(h, true);
                 } else {
-                    limpiarColaDeLista();
+                    clickTimer = setTimeout(() => {
+                        clickTimer = null;
+                        currentIndex = h.index;
+                        currentHimno = h;
+                        if (hymnRowPlaybackActive) {
+                            hymnRowPlaybackActive = false;
+                            if (isCurrentlyPlaying) {
+                                isUserPaused = true;
+                                cancelarRampaVolumen();
+                                const a = getPrimaryAudioEngine();
+                                const v = getActiveVideo();
+                                if (a) a.pause();
+                                if (v) v.pause();
+                                isCurrentlyPlaying = false;
+                                actualizarBotonPlay();
+                                syncChannel.postMessage({ type: 'PAUSE', currentTime: a ? a.currentTime : 0 });
+                            }
+                        }
+                        actualizarPortadaSoloAudio();
+                        document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(h);
+                        renderList(getFilteredList());
+                    }, 220);
                 }
-                reproducirHimno(item, true, true);
             };
 
-            ul.appendChild(li);
+            fragment.appendChild(li);
         });
+        ul.appendChild(fragment);
+    }
+
+    function scrollToActiveItem(num) {
+        const ul = document.getElementById('playlist');
+        const activeLi = ul.querySelector(`.playlist-item[data-num="${num}"]`);
+        if (activeLi) {
+            activeLi.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
     }
 
     function cambiarModoContinuo() {
         const autoPlayAll = document.getElementById('autoPlayAllCheckbox').checked;
+        if (autoPlayAll && currentHimno) {
+            const nextCand = obtenerSiguienteHimnoParaPrebuffer();
+            if (nextCand) prebufferSiguienteHimno(nextCand);
+        }
         mostrarToast(autoPlayAll ? "Reproducción continua activada" : "Modo culto: se detiene al finalizar el himno");
     }
 
     function cambiarModoAudio() {
         const isInst = document.getElementById('instrumentalCheckbox').checked;
-        const badge = document.getElementById('modeBadge');
-        if (isInst) {
-            badge.innerText = "Instrumental";
-        } else {
-            badge.innerText = "Cantado";
-        }
-        actualizarUIAlmacenamientoLocal();
+        document.getElementById('modeBadge').innerText = isInst ? 'Instrumental' : 'Cantado';
+        prebufferInFlightKey = '';
+
+        actualizarSelectorListasUI();
         renderList(getFilteredList());
-    }
-
-    /* --- CONTROL DE REPRODUCCIÓN CON DOBLE BUFFER DE VIDEO + AUDIO MAESTRO --- */
-    let activeVideoIndex = 1;
-
-    function getActiveVideo() {
-        return document.getElementById(activeVideoIndex === 1 ? 'myMedia1' : 'myMedia2');
-    }
-
-    function getInactiveVideo() {
-        return document.getElementById(activeVideoIndex === 1 ? 'myMedia2' : 'myMedia1');
-    }
-
-    function actualizarMediaSessionMetadata(h) {
-        if (!('mediaSession' in navigator) || !h) return;
-        const isInst = document.getElementById('instrumentalCheckbox').checked;
-        const modoTxt = isInst ? 'Instrumental' : 'Cantado';
-        try {
-            navigator.mediaSession.metadata = new MediaMetadata({
-                title: formatearTituloHimnoHeader(h),
-                artist: `Himnario Adventista (${modoTxt})`,
-                album: 'Himnario Adventista en Línea',
-                artwork: [
-                    { src: `${GITHUB_PAGES_BASE}/icon-192.png`, sizes: '192x192', type: 'image/png' },
-                    { src: `${GITHUB_PAGES_BASE}/icon-512.png`, sizes: '512x512', type: 'image/png' }
-                ]
-            });
-        } catch (e) {}
-    }
-
-    function sincronizarVideoConAudioMaestro(vid, audio) {
-        if (!vid || !audio || !vid.src || document.hidden || useVideoAudioFallback) return;
-        if (performance.now() < videoSyncCooldownUntil) return;
-        if (vid.readyState < 2) return;
-
-        configurarVideoSilencioso(vid);
-        vid.playbackRate = currentSpeed;
-
-        if (!audio.paused && !audio.ended) {
-            const drift = Math.abs(vid.currentTime - audio.currentTime);
-            if (drift > 0.35 && !isNaN(audio.currentTime) && !vid.seeking) {
-                try {
-                    vid.currentTime = audio.currentTime;
-                } catch (e) {}
-            }
-            if (vid.paused && !isUserPaused) {
-                vid.play().catch(() => {});
-            }
-        } else if (!vid.paused) {
-            vid.pause();
-        }
-    }
-
-    async function reproducirHimno(h, autoPlay = true, isUserTriggered = false) {
-        if (!h) return;
-
-        const playRequestId = ++currentPlayRequestId;
-        currentHimno = h;
-        hymnRowPlaybackActive = Boolean(autoPlay);
-        isUserPaused = !autoPlay;
-        isCurrentlyPlaying = autoPlay;
-
-        if (autoPlay && obsConnected) {
-            activarEscenaHimnarioEnOBS();
-        }
-
-        if (autoPlay) {
-            masterAudioUnlocked = true;
-            if (masterAudio.loop || masterAudio.src === SILENT_AUDIO_DATA_URI) {
-                masterAudio.loop = false;
-            }
-            if (!document.hidden && !useVideoAudioFallback && !masterAudio.paused) {
-                await fadeOutMasterAudio(38);
-                if (playRequestId !== currentPlayRequestId) return;
-            }
-            masterAudio.pause();
-        }
-
-        const isInst = document.getElementById('instrumentalCheckbox').checked;
-        const candidateUrls = getHymnCandidateUrls(h, isInst);
-        currentCandidateUrls = candidateUrls;
-        currentCandidateIndex = 0;
-
-        const savedLocalUrl = obtenerUrlGuardadaEnLocal(h, isInst);
-        let urlToPlay = savedLocalUrl || candidateUrls[0];
-        let isPlayingFromLocal = false;
-
-        document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(h);
-        actualizarMediaSessionMetadata(h);
-        updatePlayButtonUI(autoPlay);
-
-        renderList(getFilteredList());
-        const li = document.querySelector(`.playlist-item[data-num="${h.num}"]`);
-        if (li) {
-            li.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-
-        if (savedLocalUrl) {
-            const blobUrl = await obtenerBlobUrlLocal(savedLocalUrl);
-            if (playRequestId !== currentPlayRequestId) return;
-            if (blobUrl) {
-                urlToPlay = blobUrl;
-                isPlayingFromLocal = true;
-            }
-        } else if (esPC && pcOfflineSavedKeys.has(claveHimnoPC(h.num, isInst))) {
-            const pcBlob = await obtenerBlobDesdeCarpetaOfflinePC(h.num, isInst);
-            if (playRequestId !== currentPlayRequestId) return;
-            if (pcBlob) {
-                urlToPlay = URL.createObjectURL(pcBlob);
-                isPlayingFromLocal = true;
-            }
-        }
-
-        if (!isPlayingFromLocal) {
-            const resolvedRemoteUrl = await resolverUrlHimnoValida(h, isInst);
-            if (playRequestId !== currentPlayRequestId) return;
-
-            if (!resolvedRemoteUrl) {
-                isUserPaused = true;
-                isCurrentlyPlaying = false;
-                hymnRowPlaybackActive = false;
-                updatePlayButtonUI(false);
-                renderList(getFilteredList());
-                mostrarToast(`El número ${parseInt(h.num, 10)} no está disponible en modo ${isInst ? 'Instrumental' : 'Cantado'}.`);
-                return;
-            }
-
-            urlToPlay = resolvedRemoteUrl;
-            const foundIdx = currentCandidateUrls.indexOf(resolvedRemoteUrl);
-            if (foundIdx >= 0) currentCandidateIndex = foundIdx;
-
-            if (autoCacheEnabled && autoPlay) {
-                guardarHimnoEnLocal(h, isInst, true);
-            }
-        }
-
-        if (playRequestId !== currentPlayRequestId) return;
-
-        currentActivePlayUrl = urlToPlay;
-
-        const localBadge = document.getElementById('localPlaybackBadge');
-        if (localBadge) {
-            localBadge.style.display = isPlayingFromLocal ? 'inline-block' : 'none';
-        }
-
-        if (soloAudioActivo || estaProyectandoExterno()) {
-            actualizarPortadaSoloAudio(h);
-        }
-        sincronizarCuerpoSoloAudio();
-
-        const poster = document.getElementById('posterOverlay');
-        if (poster) {
-            poster.style.display = (soloAudioActivo || estaProyectandoExterno()) ? 'none' : 'flex';
-        }
-
-        document.getElementById('progressSlider').value = 0;
-        pintarColorBarraProgreso(0);
-        document.getElementById('timeCurrent').innerText = "00:00";
-        document.getElementById('timeTotal').innerText = "00:00";
-
-        let audioSourceUrl = urlToPlay;
-        const cachedPure = getAudioPuroDesdeCache(urlToPlay, isInst);
-        if (cachedPure && cachedPure.ok) {
-            audioSourceUrl = cachedPure.url;
-        }
-
-        const audioChanged = (masterAudio.src !== audioSourceUrl);
-        useVideoAudioFallback = false;
-        currentAudioOnlyBlobUrl = audioSourceUrl;
-
-        cancelarRampaVolumen();
-        needsAudioFadeIn = Boolean(autoPlay && !document.hidden && !isAudioMuted && currentVolume > 0.01);
-
-        if (audioChanged) {
-            masterAudio.loop = false;
-            masterAudio.src = audioSourceUrl;
-            masterAudio.load();
-        }
-        masterAudio.muted = isAudioMuted;
-        masterAudio.volume = needsAudioFadeIn ? 0 : (isAudioMuted ? 0 : currentVolume);
-        masterAudio.playbackRate = currentSpeed;
-
-        if (autoPlay && !isUserPaused) {
-            masterAudio.play().then(() => {
-                if (playRequestId !== currentPlayRequestId || isUserPaused) return;
-                isCurrentlyPlaying = true;
-                updatePlayButtonUI(true);
-                if ('mediaSession' in navigator) {
-                    navigator.mediaSession.playbackState = 'playing';
-                }
-                const nextCand = obtenerSiguienteHimnoParaPrebuffer();
-                if (nextCand) {
-                    prebufferSiguienteHimno(nextCand);
-                }
-            }).catch((err) => {
-                if (playRequestId !== currentPlayRequestId) return;
-                if (err && err.name === 'NotAllowedError') {
-                    isUserPaused = true;
-                    isCurrentlyPlaying = false;
-                    hymnRowPlaybackActive = false;
-                    updatePlayButtonUI(false);
-                    renderList(getFilteredList());
-                    mostrarToast("Toca el botón Repr. para iniciar el audio");
-                }
-            });
-        } else {
-            masterAudio.pause();
-            updatePlayButtonUI(false);
-        }
-
-        if (!cachedPure) {
-            obtenerUrlAudioPuro(urlToPlay, isInst).then((pureRes) => {
-                if (playRequestId !== currentPlayRequestId) return;
-                if (!pureRes || !pureRes.ok) return;
-
-                if (pureRes.url && pureRes.url !== audioSourceUrl && masterAudio.src !== pureRes.url) {
-                    const savedPos = masterAudio.currentTime || 0;
-                    const wasPlaying = !isUserPaused;
-                    currentAudioOnlyBlobUrl = pureRes.url;
-
-                    const restoreTimeAndPlay = () => {
-                        if (playRequestId !== currentPlayRequestId) return;
-                        if (savedPos > 0.15) {
-                            try { masterAudio.currentTime = savedPos; } catch (e) {}
-                        }
-                        if (wasPlaying && !isUserPaused) {
-                            masterAudio.play().catch(() => {});
-                        }
-                    };
-
-                    masterAudio.loop = false;
-                    masterAudio.src = pureRes.url;
-                    masterAudio.load();
-                    if (masterAudio.readyState >= 1) {
-                        restoreTimeAndPlay();
-                    } else {
-                        masterAudio.addEventListener('loadedmetadata', restoreTimeAndPlay, { once: true });
-                    }
-                }
-            });
-        }
-
-        if (!document.hidden && !soloAudioActivo && !estaProyectandoExterno()) {
-            const activeVid = getActiveVideo();
-            const nextVid = getInactiveVideo();
-            const sameUrl = (activeVid.dataset.loadedUrl === urlToPlay && activeVid.src);
-
-            if (sameUrl) {
-                configurarVideoSilencioso(activeVid);
-                activeVid.playbackRate = currentSpeed;
-                activeVid.classList.add('active');
-                if (poster) poster.style.display = 'none';
-                if (autoPlay && !isUserPaused) {
-                    activeVid.play().catch(() => {});
-                } else {
-                    activeVid.pause();
-                }
-            } else {
-                let swapped = false;
-                configurarVideoSilencioso(nextVid);
-                nextVid.dataset.loadedUrl = urlToPlay;
-                nextVid.src = urlToPlay;
-                nextVid.playbackRate = currentSpeed;
-                nextVid.load();
-
-                const performSmoothVideoSwap = () => {
-                    if (swapped || playRequestId !== currentPlayRequestId) return;
-                    swapped = true;
-
-                    if (poster) poster.style.display = 'none';
-                    configurarVideoSilencioso(nextVid);
-                    nextVid.playbackRate = currentSpeed;
-
-                    if (!isNaN(masterAudio.currentTime) && masterAudio.currentTime > 0.05) {
-                        try { nextVid.currentTime = masterAudio.currentTime; } catch (e) {}
-                    }
-
-                    if (autoPlay && !isUserPaused) {
-                        nextVid.play().catch(() => {});
-                    } else {
-                        nextVid.pause();
-                    }
-
-                    requestAnimationFrame(() => {
-                        nextVid.classList.add('active');
-                        activeVid.classList.remove('active');
-                        activeVideoIndex = (activeVideoIndex === 1) ? 2 : 1;
-
-                        setTimeout(() => {
-                            activeVid.pause();
-                            activeVid.removeAttribute('src');
-                            activeVid.dataset.loadedUrl = '';
-                            activeVid.load();
-                        }, 250);
-                    });
-                };
-
-                nextVid.onloadeddata = performSmoothVideoSwap;
-                nextVid.oncanplay = performSmoothVideoSwap;
-            }
-        }
-
-        enviarEstadoAlProyector(autoPlay);
-    }
-
-    function obtenerSiguienteHimnoParaPrebuffer() {
-        const autoPlayAll = document.getElementById('autoPlayAllCheckbox').checked;
-
-        if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
-            const posEnCola = colaReproduccionNums.indexOf(currentHimno.num);
-            if (posEnCola !== -1) {
-                if (posEnCola + 1 < colaReproduccionNums.length) {
-                    return himnosList.find(h => h.num === colaReproduccionNums[posEnCola + 1]) || null;
-                }
-                if (repetirListaActiva && colaReproduccionNums.length > 0) {
-                    return himnosList.find(h => h.num === colaReproduccionNums[0]) || null;
-                }
-                return null;
-            }
-        }
-
-        if (!autoPlayAll) return null;
-
-        const listaActual = getFilteredList();
-        if (currentIndex >= 0 && currentIndex + 1 < listaActual.length) {
-            return listaActual[currentIndex + 1];
-        }
-        return null;
-    }
-
-    async function prebufferSiguienteHimno(nextH) {
-        if (!nextH) return;
-        const isInst = document.getElementById('instrumentalCheckbox').checked;
-        const key = `${nextH.num}|${isInst ? '1' : '0'}`;
-        if (prebufferInFlightKey === key) return;
-        prebufferInFlightKey = key;
-
-        try {
-            let nextUrl = null;
-            const savedLocalUrl = obtenerUrlGuardadaEnLocal(nextH, isInst);
-            if (savedLocalUrl) {
-                nextUrl = await obtenerBlobUrlLocal(savedLocalUrl);
-            }
-            if (!nextUrl && esPC && pcOfflineSavedKeys.has(claveHimnoPC(nextH.num, isInst))) {
-                const pcBlob = await obtenerBlobDesdeCarpetaOfflinePC(nextH.num, isInst);
-                if (pcBlob) nextUrl = URL.createObjectURL(pcBlob);
-            }
-            if (!nextUrl) {
-                nextUrl = await resolverUrlHimnoValida(nextH, isInst);
-            }
-            if (nextUrl) {
-                await obtenerUrlAudioPuro(nextUrl, isInst);
-            }
-        } catch (e) {}
-    }
-
-    function bindVideoEvents(vid) {
-        vid.ontimeupdate = () => {
-            if (vid !== getActiveVideo() || !useVideoAudioFallback) return;
-            actualizarBarraProgresoDesdeEngine(vid);
-        };
-        vid.onended = () => {
-            if (vid !== getActiveVideo() || !useVideoAudioFallback) return;
-            handleMediaEnded();
-        };
-    }
-
-    function actualizarBarraProgresoDesdeEngine(engine) {
-        if (!engine || isSeeking || !engine.duration || isNaN(engine.duration)) return;
-        const pct = (engine.currentTime / engine.duration) * 100;
-        const slider = document.getElementById('progressSlider');
-        slider.value = pct;
-        pintarColorBarraProgreso(pct);
-        document.getElementById('timeCurrent').innerText = formatTime(engine.currentTime);
-        document.getElementById('timeTotal').innerText = formatTime(engine.duration);
-
-        if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
-            try {
-                navigator.mediaSession.setPositionState({
-                    duration: engine.duration,
-                    playbackRate: engine.playbackRate || 1.0,
-                    position: Math.min(engine.currentTime, engine.duration)
-                });
-            } catch (e) {}
-        }
-
-        if (!document.hidden && !useVideoAudioFallback) {
-            const vid = getActiveVideo();
-            sincronizarVideoConAudioMaestro(vid, engine);
-        }
-
-        if (document.getElementById('secondaryScreenCheckbox').checked && !engine.paused) {
-            syncChannel.postMessage({
-                type: 'SYNC_TIME',
-                currentTime: engine.currentTime,
-                playbackRate: currentSpeed
-            });
-        }
-    }
-
-    setInterval(() => {
-        if (useVideoAudioFallback) return;
-        if (masterAudio && !masterAudio.paused && !masterAudio.ended && !masterAudio.loop && masterAudio.src !== SILENT_AUDIO_DATA_URI) {
-            actualizarBarraProgresoDesdeEngine(masterAudio);
-        }
-    }, 250);
-
-    function handleMediaEnded() {
-        const autoPlayAll = document.getElementById('autoPlayAllCheckbox').checked;
-
-        if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
-            const posEnCola = colaReproduccionNums.indexOf(currentHimno.num);
-            if (posEnCola !== -1) {
-                if (posEnCola + 1 < colaReproduccionNums.length) {
-                    const nextNum = colaReproduccionNums[posEnCola + 1];
-                    const nextH = himnosList.find(h => h.num === nextNum);
-                    if (nextH) {
-                        reproducirHimno(nextH, true, false);
-                        return;
-                    }
-                } else if (repetirListaActiva && colaReproduccionNums.length > 0) {
-                    const firstH = himnosList.find(h => h.num === colaReproduccionNums[0]);
-                    if (firstH) {
-                        reproducirHimno(firstH, true, false);
-                        return;
-                    }
-                } else {
-                    limpiarColaDeLista();
-                    stopHymn();
-                    mostrarToast("Lista finalizada");
-                    return;
-                }
-            }
-        }
-
-        if (autoPlayAll) {
-            const listaActual = getFilteredList();
-            if (currentIndex + 1 < listaActual.length) {
-                currentIndex++;
-                reproducirHimno(listaActual[currentIndex], true, false);
-                return;
-            }
-        }
-        stopHymn();
-    }
-
-    function updatePlayButtonUI(isPlaying) {
-        const btn = document.getElementById('playBtn');
-        btn.innerHTML = isPlaying ? `${ICON_PAUSE}<span>Pausa</span>` : `${ICON_PLAY}<span>Repr.</span>`;
-        if ('mediaSession' in navigator) {
-            navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-        }
-    }
-
-    async function togglePlay() {
-        const vid = getActiveVideo();
-        const listaActual = getFilteredList();
-
-        if (!currentHimno) {
-            if (listaActual.length > 0) {
-                currentIndex = (currentIndex >= 0 && currentIndex < listaActual.length) ? currentIndex : 0;
-                reproducirHimno(listaActual[currentIndex], true, true);
-            }
-            return;
-        }
-
-        if (isCurrentlyPlaying) {
-            isUserPaused = true;
-            isCurrentlyPlaying = false;
-            updatePlayButtonUI(false);
-            renderList(getFilteredList());
-            if (!useVideoAudioFallback && !document.hidden) {
-                await fadeOutMasterAudio(35);
-            }
-            masterAudio.pause();
-            if (vid) vid.pause();
-            syncChannel.postMessage({ type: 'PAUSE' });
-        } else {
-            if (!currentActivePlayUrl) {
-                reproducirHimno(currentHimno, true, true);
-                return;
-            }
-
-            isUserPaused = false;
-            hymnRowPlaybackActive = true;
-            isCurrentlyPlaying = true;
-            updatePlayButtonUI(true);
-            renderList(getFilteredList());
-
-            if (obsConnected) {
-                activarEscenaHimnarioEnOBS();
-            }
-
-            if (useVideoAudioFallback) {
-                if (vid) {
-                    vid.muted = isAudioMuted;
-                    vid.volume = currentVolume;
-                    vid.playbackRate = currentSpeed;
-                    vid.play().catch(() => {});
-                }
-            } else {
-                const targetAudioSrc = currentAudioOnlyBlobUrl || currentActivePlayUrl;
-                if (masterAudio.src !== targetAudioSrc) {
-                    masterAudio.loop = false;
-                    masterAudio.src = targetAudioSrc;
-                    masterAudio.load();
-                }
-                cancelarRampaVolumen();
-                needsAudioFadeIn = Boolean(!document.hidden && !isAudioMuted && currentVolume > 0.01);
-                masterAudio.muted = isAudioMuted;
-                masterAudio.volume = needsAudioFadeIn ? 0 : (isAudioMuted ? 0 : currentVolume);
-                masterAudio.playbackRate = currentSpeed;
-                masterAudio.play().catch(() => {});
-
-                if (vid && !document.hidden && !soloAudioActivo && !estaProyectandoExterno()) {
-                    configurarVideoSilencioso(vid);
-                    if (!vid.src || vid.dataset.loadedUrl !== currentActivePlayUrl) {
-                        vid.dataset.loadedUrl = currentActivePlayUrl;
-                        vid.src = currentActivePlayUrl;
-                        vid.load();
-                    }
-                    try {
-                        if (Math.abs(vid.currentTime - masterAudio.currentTime) > 0.35) {
-                            vid.currentTime = masterAudio.currentTime;
-                        }
-                    } catch (e) {}
-                    vid.playbackRate = currentSpeed;
-                    vid.play().catch(() => {});
-                }
-            }
-
-            syncChannel.postMessage({
-                type: 'PLAY',
-                playbackRate: currentSpeed
-            });
-        }
-    }
-
-    async function stopHymn() {
-        currentPlayRequestId++;
-        isUserPaused = true;
-        isCurrentlyPlaying = false;
-        hymnRowPlaybackActive = false;
-
-        if (!useVideoAudioFallback && !document.hidden) {
-            await fadeOutMasterAudio(35);
-        }
-        cancelarRampaVolumen();
-        needsAudioFadeIn = false;
-
-        masterAudio.pause();
-        masterAudio.loop = false;
-        try { masterAudio.currentTime = 0; } catch (e) {}
-
-        const vid1 = document.getElementById('myMedia1');
-        const vid2 = document.getElementById('myMedia2');
-        [vid1, vid2].forEach(v => {
-            if (!v) return;
-            v.pause();
-            v.removeAttribute('src');
-            v.dataset.loadedUrl = '';
-            v.load();
-        });
-
-        currentActivePlayUrl = '';
-        currentAudioOnlyBlobUrl = '';
-        useVideoAudioFallback = false;
-
-        document.body.classList.remove('has-active-hymn');
-        const poster = document.getElementById('posterOverlay');
-        if (poster) poster.style.display = 'flex';
-        const localBadge = document.getElementById('localPlaybackBadge');
-        if (localBadge) localBadge.style.display = 'none';
-        document.getElementById('progressSlider').value = 0;
-        pintarColorBarraProgreso(0);
-        document.getElementById('timeCurrent').innerText = "00:00";
-        document.getElementById('timeTotal').innerText = "00:00";
 
         if (currentHimno) {
-            document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(currentHimno);
-        }
-
-        updatePlayButtonUI(false);
-        renderList(getFilteredList());
-        syncChannel.postMessage({ type: 'STOP' });
-        if ('mediaSession' in navigator) {
-            navigator.mediaSession.playbackState = 'none';
+            const estabaReproduciendo = isCurrentlyPlaying;
+            reproducirHimno(currentHimno, estabaReproduciendo, Boolean(colaReproduccionNums));
         }
     }
 
-    function prevHymn() {
-        if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
-            const pos = colaReproduccionNums.indexOf(currentHimno.num);
-            if (pos > 0) {
-                const prevH = himnosList.find(h => h.num === colaReproduccionNums[pos - 1]);
-                if (prevH) { reproducirHimno(prevH, true, true); return; }
-            }
-        }
-        const listaActual = getFilteredList();
-        if (listaActual.length === 0) return;
-        const nextIdx = (currentIndex > 0) ? currentIndex - 1 : 0;
-        currentIndex = nextIdx;
-        reproducirHimno(listaActual[nextIdx], true, true);
-    }
-
-    function nextHymn() {
-        if (colaReproduccionNums && colaReproduccionNums.length > 0 && currentHimno) {
-            const pos = colaReproduccionNums.indexOf(currentHimno.num);
-            if (pos !== -1 && pos + 1 < colaReproduccionNums.length) {
-                const nextH = himnosList.find(h => h.num === colaReproduccionNums[pos + 1]);
-                if (nextH) { reproducirHimno(nextH, true, true); return; }
-            }
-        }
-        const listaActual = getFilteredList();
-        if (listaActual.length === 0) return;
-        const nextIdx = (currentIndex + 1 < listaActual.length) ? currentIndex + 1 : 0;
-        currentIndex = nextIdx;
-        reproducirHimno(listaActual[nextIdx], true, true);
-    }
-
-    /* =========================================================================
-       GESTIÓN DE SEGUNDO PLANO EN MÓVIL (EVITAR INTERRUPCIÓN AL APAGAR PANTALLA)
-       ========================================================================= */
-    document.addEventListener('visibilitychange', () => {
-        const vid1 = document.getElementById('myMedia1');
-        const vid2 = document.getElementById('myMedia2');
-
-        if (document.hidden) {
-            if (visibilityResumeTimer) {
-                clearTimeout(visibilityResumeTimer);
-                visibilityResumeTimer = null;
-            }
-            if (vid1 && !vid1.paused) vid1.pause();
-            if (vid2 && !vid2.paused) vid2.pause();
-
-            if (!isUserPaused && currentHimno) {
-                const keepAudioPlaying = () => {
-                    if (!isUserPaused && masterAudio.paused) {
-                        masterAudio.play().catch(() => {});
-                    }
-                };
-                keepAudioPlaying();
-                setTimeout(keepAudioPlaying, 60);
-                setTimeout(keepAudioPlaying, 220);
-                setTimeout(keepAudioPlaying, 550);
+    function togglePantallaCompleta() {
+        const wrapper = document.getElementById('hymn-player-wrapper');
+        if (!document.fullscreenElement) {
+            if (wrapper.requestFullscreen) {
+                wrapper.requestFullscreen().catch(() => {});
+            } else if (wrapper.webkitRequestFullscreen) {
+                wrapper.webkitRequestFullscreen();
             }
         } else {
-            if (visibilityResumeTimer) clearTimeout(visibilityResumeTimer);
-            visibilityResumeTimer = setTimeout(() => {
-                visibilityResumeTimer = null;
-                if (document.hidden || !currentHimno || !currentActivePlayUrl) return;
-                if (soloAudioActivo || estaProyectandoExterno()) return;
-
-                const activeVid = getActiveVideo();
-                if (!activeVid) return;
-
-                configurarVideoSilencioso(activeVid);
-                const poster = document.getElementById('posterOverlay');
-                if (poster) poster.style.display = 'none';
-
-                videoSyncCooldownUntil = performance.now() + 900;
-
-                if (!activeVid.src || activeVid.dataset.loadedUrl !== currentActivePlayUrl) {
-                    activeVid.dataset.loadedUrl = currentActivePlayUrl;
-                    activeVid.src = currentActivePlayUrl;
-                    activeVid.load();
-                    activeVid.onloadeddata = () => {
-                        if (document.hidden || isUserPaused) return;
-                        try { activeVid.currentTime = masterAudio.currentTime; } catch (e) {}
-                        activeVid.playbackRate = currentSpeed;
-                        activeVid.play().catch(() => {});
-                    };
-                } else {
-                    try {
-                        if (Math.abs(activeVid.currentTime - masterAudio.currentTime) > 0.35) {
-                            activeVid.currentTime = masterAudio.currentTime;
-                        }
-                    } catch (e) {}
-                    activeVid.playbackRate = currentSpeed;
-                    if (!isUserPaused && !masterAudio.paused) {
-                        activeVid.play().catch(() => {});
-                    }
-                }
-            }, 320);
-        }
-    });
-
-    function inicializarMediaSession() {
-        if (!('mediaSession' in navigator)) return;
-        try {
-            navigator.mediaSession.setActionHandler('play', () => {
-                if (isUserPaused) togglePlay();
-            });
-            navigator.mediaSession.setActionHandler('pause', () => {
-                if (!isUserPaused) togglePlay();
-            });
-            navigator.mediaSession.setActionHandler('previoustrack', () => prevHymn());
-            navigator.mediaSession.setActionHandler('nexttrack', () => nextHymn());
-            navigator.mediaSession.setActionHandler('stop', () => stopHymn());
-            navigator.mediaSession.setActionHandler('seekto', (details) => {
-                if (details && typeof details.seekTime === 'number' && masterAudio.duration) {
-                    const pct = (details.seekTime / masterAudio.duration) * 100;
-                    userSeek(pct);
-                }
-            });
-        } catch (e) {}
-    }
-
-    function desbloquearAudioMovilEnPrimerToque() {
-        if (masterAudioUnlocked) return;
-        masterAudioUnlocked = true;
-
-        if (!currentHimno && (!masterAudio.src || masterAudio.src === '')) {
-            masterAudio.loop = true;
-            masterAudio.volume = 0;
-            masterAudio.src = SILENT_AUDIO_DATA_URI;
-            masterAudio.play().then(() => {
-                if (!currentHimno) {
-                    masterAudio.pause();
-                    masterAudio.loop = false;
-                    masterAudio.volume = isAudioMuted ? 0 : currentVolume;
-                }
-            }).catch(() => {});
+            if (document.exitFullscreen) {
+                document.exitFullscreen();
+            }
         }
     }
 
-    ['touchstart', 'pointerdown', 'click'].forEach(evtName => {
-        document.addEventListener(evtName, desbloquearAudioMovilEnPrimerToque, { once: true, passive: true });
-    });
-
-    /* --- MODAL DE AYUDA --- */
+    /* --- FUNCIONES DEL MODAL DE AYUDA --- */
     function abrirModalAyuda() {
         document.getElementById('helpModal').classList.add('active');
     }
@@ -7950,55 +7610,52 @@
         document.getElementById('helpModal').classList.remove('active');
     }
 
-    /* --- COMPARTIR ENLACES ACORTADOS Y OPEN GRAPH --- */
-    function obtenerTextoCompartirConHashtag() {
-        let titulo = "Himnario Adventista en Línea";
-        if (currentShareType === 'hymn' && currentHimno) {
-            const isInst = document.getElementById('instrumentalCheckbox').checked;
-            const modoTxt = isInst ? 'Instrumental' : 'Cantado';
-            titulo = `Himno ${formatearTituloHimnoHeader(currentHimno)} (${modoTxt}) - Himnario Adventista`;
-        } else if (currentShareType === 'playlist' && vistaListaActual !== 'all') {
-            titulo = `Lista "${obtenerNombreVista(vistaListaActual)}" - Himnario Adventista`;
+    /* --- FUNCIONES PARA COMPARTIR Y ACORTAR ENLACES --- */
+    function obtenerEnlaceBasePrincipal() {
+        const base = window.location.href.split('?')[0].split('#')[0];
+        if (base.startsWith('http://') || base.startsWith('https://')) {
+            return base;
         }
-        return `${titulo}\n#adventistassv`;
+        return GITHUB_PAGES_BASE + '/';
     }
 
-    function compartirEnFacebook() {
-        const urlInput = document.getElementById('shareUrlInput').value;
-        const textoConHashtag = obtenerTextoCompartirConHashtag();
-
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(`${textoConHashtag}\n${urlInput}`).catch(() => {});
-        }
-
-        const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(urlInput)}&hashtag=${encodeURIComponent('#adventistassv')}`;
-        const popup = window.open(fbUrl, '_blank', 'noopener,noreferrer,width=640,height=580');
-
-        if (!popup) {
-            window.location.href = fbUrl;
-        } else {
-            mostrarToast("Abriendo Facebook... (Texto con #adventistassv copiado por si deseas pegarlo)");
-        }
+    function construirEnlaceDirectoHimno(h, isInst) {
+        const n = parseInt(h.num, 10);
+        const modo = isInst ? 'instrumental' : 'cantado';
+        return `${WORKER_URL}/${n}?modo=${modo}`;
     }
 
-    function cerrarModalCompartir() {
-        document.getElementById('shareModal').classList.remove('active');
+    function construirEnlaceDirectoLista(viewId, isInst) {
+        const items = obtenerHimnosDeVista(viewId);
+        const nums = items.map(h => parseInt(h.num, 10)).join(',');
+        const nombre = obtenerNombreVista(viewId);
+        const modo = isInst ? 'instrumental' : 'cantado';
+        return `${WORKER_URL}/?lista=${encodeURIComponent(nums)}&nombre=${encodeURIComponent(nombre)}&modo=${modo}`;
     }
 
-    async function acortarUrlConWorker(longUrl) {
+    async function acortarUrlConFallback(longUrl) {
         try {
-            const response = await fetch(`${WORKER_URL}/api/shorten`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: longUrl })
-            });
-            if (response.ok) {
-                const data = await response.json();
-                if (data && data.shortUrl) {
-                    return data.shortUrl;
-                }
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 3500);
+            const res = await fetch(`https://is.gd/create.php?format=simple&url=${encodeURIComponent(longUrl)}`, { signal: ctrl.signal });
+            clearTimeout(timer);
+            if (res.ok) {
+                const shortText = (await res.text()).trim();
+                if (shortText.startsWith('https://is.gd/')) return shortText;
             }
-        } catch (err) {}
+        } catch (e) {}
+
+        try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 3500);
+            const res = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`, { signal: ctrl.signal });
+            clearTimeout(timer);
+            if (res.ok) {
+                const shortText = (await res.text()).trim();
+                if (shortText.startsWith('https://tinyurl.com/')) return shortText;
+            }
+        } catch (e) {}
+
         return longUrl;
     }
 
@@ -8006,189 +7663,420 @@
         const modal = document.getElementById('shareModal');
         const tabHymn = document.getElementById('tabHymn');
         const tabPlaylist = document.getElementById('tabPlaylist');
-        const inputField = document.getElementById('shareUrlInput');
+        const input = document.getElementById('shareUrlInput');
 
-        const hayListaCompartible = (vistaListaActual !== 'all' && vistaListaActual !== 'offline_saved' && obtenerHimnosDeVista(vistaListaActual).length > 0);
-        tabPlaylist.style.display = hayListaCompartible ? 'flex' : 'none';
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
+        const mainUrl = obtenerEnlaceBasePrincipal();
+        const hasPlaylist = (vistaListaActual !== 'all' && obtenerHimnosDeVista(vistaListaActual).length > 0);
 
         if (currentHimno) {
             tabHymn.style.display = 'flex';
-            seleccionarTabCompartir('hymn');
-        } else if (hayListaCompartible) {
-            tabHymn.style.display = 'none';
-            seleccionarTabCompartir('playlist');
+            tabHymn.innerText = `Himno ${parseInt(currentHimno.num, 10)}`;
         } else {
             tabHymn.style.display = 'none';
+        }
+
+        if (hasPlaylist) {
+            tabPlaylist.style.display = 'flex';
+            tabPlaylist.innerText = 'Lista actual';
+        } else {
+            tabPlaylist.style.display = 'none';
+        }
+
+        currentShortMainUrl = '';
+        currentShortHymnUrl = '';
+        currentShortPlaylistUrl = '';
+
+        modal.classList.add('active');
+
+        if (currentHimno) {
+            seleccionarTabCompartir('hymn');
+        } else if (hasPlaylist) {
+            seleccionarTabCompartir('playlist');
+        } else {
             seleccionarTabCompartir('main');
         }
 
-        inputField.value = "Generando enlace...";
-        modal.classList.add('active');
+        input.value = "Acortando enlace...";
 
-        const mainLongUrl = `${WORKER_URL}/`;
-        currentShortMainUrl = await acortarUrlConWorker(mainLongUrl);
-
+        const promesas = [acortarUrlConFallback(mainUrl)];
         if (currentHimno) {
-            const isInst = document.getElementById('instrumentalCheckbox').checked;
-            const numSimple = parseInt(currentHimno.num, 10);
-            const modoParam = isInst ? '&modo=instrumental' : '&modo=cantado';
-            const hymnLongUrl = `${WORKER_URL}/?himno=${numSimple}${modoParam}`;
-            currentShortHymnUrl = await acortarUrlConWorker(hymnLongUrl);
+            promesas.push(acortarUrlConFallback(construirEnlaceDirectoHimno(currentHimno, isInst)));
+        } else {
+            promesas.push(Promise.resolve(''));
+        }
+        if (hasPlaylist) {
+            promesas.push(acortarUrlConFallback(construirEnlaceDirectoLista(vistaListaActual, isInst)));
+        } else {
+            promesas.push(Promise.resolve(''));
         }
 
-        if (hayListaCompartible) {
-            const items = obtenerHimnosDeVista(vistaListaActual);
-            const numsCsv = items.map(h => parseInt(h.num, 10)).join(',');
-            const nombrePl = encodeURIComponent(obtenerNombreVista(vistaListaActual));
-            const isInst = document.getElementById('instrumentalCheckbox').checked;
-            const modoParam = isInst ? '&modo=instrumental' : '';
-            const plLongUrl = `${WORKER_URL}/?lista=${numsCsv}&nombre=${nombrePl}${modoParam}`;
-            currentShortPlaylistUrl = await acortarUrlConWorker(plLongUrl);
-        }
+        const [shortMain, shortHymn, shortPl] = await Promise.all(promesas);
+        currentShortMainUrl = shortMain;
+        currentShortHymnUrl = shortHymn;
+        currentShortPlaylistUrl = shortPl;
 
-        actualizarInputUrlCompartir();
+        actualizarInputModalCompartir();
     }
 
     function seleccionarTabCompartir(type) {
         currentShareType = type;
-        document.getElementById('tabHymn').classList.toggle('active', type === 'hymn');
-        document.getElementById('tabPlaylist').classList.toggle('active', type === 'playlist');
-        document.getElementById('tabMain').classList.toggle('active', type === 'main');
+        const tabHymn = document.getElementById('tabHymn');
+        const tabPlaylist = document.getElementById('tabPlaylist');
+        const tabMain = document.getElementById('tabMain');
+        const previewTitle = document.getElementById('sharePreviewTitle');
+        const previewSub = document.getElementById('sharePreviewSubtitle');
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
 
-        const titleEl = document.getElementById('sharePreviewTitle');
-        const subEl = document.getElementById('sharePreviewSubtitle');
+        tabHymn.classList.remove('active');
+        tabPlaylist.classList.remove('active');
+        tabMain.classList.remove('active');
 
         if (type === 'hymn' && currentHimno) {
-            const isInst = document.getElementById('instrumentalCheckbox').checked;
-            const modoTxt = isInst ? 'Instrumental' : 'Cantado';
-            titleEl.innerText = `Himno ${formatearTituloHimnoHeader(currentHimno)}`;
-            subEl.innerText = `Modo ${modoTxt} · Himnario Adventista`;
+            tabHymn.classList.add('active');
+            const num = parseInt(currentHimno.num, 10);
+            const tituloBase = currentHimno.title ? `Himno ${num} - ${currentHimno.title}` : `Himno ${num}`;
+            previewTitle.innerText = tituloBase;
+            previewSub.innerText = `Himnario Adventista • Modo ${isInst ? 'Instrumental' : 'Cantado'}`;
         } else if (type === 'playlist') {
+            tabPlaylist.classList.add('active');
             const items = obtenerHimnosDeVista(vistaListaActual);
-            titleEl.innerText = `Lista: ${obtenerNombreVista(vistaListaActual)}`;
-            subEl.innerText = `${items.length} himnos seleccionados`;
+            previewTitle.innerText = `Lista: ${obtenerNombreVista(vistaListaActual)}`;
+            previewSub.innerText = `${items.length} himnos • Modo ${isInst ? 'Instrumental' : 'Cantado'}`;
         } else {
-            titleEl.innerText = "Himnario Adventista en Línea";
-            subEl.innerText = "Accede a la colección completa de himnos";
+            tabMain.classList.add('active');
+            previewTitle.innerText = "Himnario Adventista en Línea";
+            previewSub.innerText = "Accede a la colección completa de 613 himnos";
         }
-        actualizarInputUrlCompartir();
+
+        actualizarInputModalCompartir();
     }
 
-    function actualizarInputUrlCompartir() {
-        const inputField = document.getElementById('shareUrlInput');
-        if (currentShareType === 'hymn') {
-            inputField.value = currentShortHymnUrl || `${WORKER_URL}/?himno=${parseInt(currentHimno.num, 10)}`;
+    function actualizarInputModalCompartir() {
+        const input = document.getElementById('shareUrlInput');
+        if (currentShareType === 'hymn' && currentHimno) {
+            input.value = currentShortHymnUrl || "Generando enlace...";
         } else if (currentShareType === 'playlist') {
-            inputField.value = currentShortPlaylistUrl || `${WORKER_URL}/`;
+            input.value = currentShortPlaylistUrl || "Generando enlace...";
         } else {
-            inputField.value = currentShortMainUrl || `${WORKER_URL}/`;
+            input.value = currentShortMainUrl || obtenerEnlaceBasePrincipal();
         }
+    }
+
+    function cerrarModalCompartir() {
+        document.getElementById('shareModal').classList.remove('active');
+    }
+
+    function obtenerDatosCompartirActuales() {
+        const input = document.getElementById('shareUrlInput');
+        const isInst = document.getElementById('instrumentalCheckbox').checked;
+        let url = input.value;
+
+        if (!url || url.includes('...')) {
+            if (currentShareType === 'hymn' && currentHimno) {
+                url = construirEnlaceDirectoHimno(currentHimno, isInst);
+            } else if (currentShareType === 'playlist') {
+                url = construirEnlaceDirectoLista(vistaListaActual, isInst);
+            } else {
+                url = obtenerEnlaceBasePrincipal();
+            }
+        }
+
+        let titulo = 'Himnario Adventista en Línea';
+        let textoConHashtag = 'Himnario Adventista en Línea #adventistassv';
+
+        if (currentShareType === 'hymn' && currentHimno) {
+            const num = parseInt(currentHimno.num, 10);
+            const modoTxt = isInst ? 'Instrumental' : 'Cantado';
+            titulo = currentHimno.title
+                ? `Himno ${num} - ${currentHimno.title} (${modoTxt})`
+                : `Himno ${num} (${modoTxt})`;
+            textoConHashtag = `${titulo} - Himnario Adventista #adventistassv`;
+        } else if (currentShareType === 'playlist') {
+            const nombreLista = obtenerNombreVista(vistaListaActual);
+            titulo = `Lista: ${nombreLista} - Himnario Adventista`;
+            textoConHashtag = `${titulo} #adventistassv`;
+        }
+
+        return { url, titulo, textoConHashtag };
     }
 
     function copiarEnlaceCompartir() {
-        const urlInput = document.getElementById('shareUrlInput').value;
-        const textoConHashtag = obtenerTextoCompartirConHashtag();
-        const textoCompleto = `${textoConHashtag}\n${urlInput}`;
+        const { url, textoConHashtag } = obtenerDatosCompartirActuales();
+        const textoCompleto = `${textoConHashtag}\n${url}`;
 
-        navigator.clipboard.writeText(textoCompleto).then(() => {
-            mostrarToast("Enlace y #adventistassv copiados");
-        }).catch(() => {
-            const el = document.getElementById('shareUrlInput');
-            el.select();
-            document.execCommand('copy');
-            mostrarToast("Enlace copiado");
-        });
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(textoCompleto).then(() => {
+                mostrarToast("Enlace y #adventistassv copiados");
+            }).catch(() => {
+                copiarFallbackInput(document.getElementById('shareUrlInput'));
+            });
+        } else {
+            copiarFallbackInput(document.getElementById('shareUrlInput'));
+        }
+    }
+
+    function compartirEnFacebook() {
+        const { url, textoConHashtag } = obtenerDatosCompartirActuales();
+        const textoParaPegar = `${textoConHashtag}\n${url}`;
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(textoParaPegar).catch(() => {});
+        }
+
+        const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}&quote=${encodeURIComponent(textoConHashtag)}`;
+        const popup = window.open(fbUrl, 'facebookSharePopup', 'width=620,height=520,menubar=no,toolbar=no,scrollbars=yes');
+        if (!popup) {
+            window.open(fbUrl, '_blank');
+        }
+        mostrarToast("Texto con #adventistassv copiado para pegar");
+    }
+
+    function copiarFallbackInput(inputEl) {
+        inputEl.select();
+        inputEl.setSelectionRange(0, 99999);
+        document.execCommand('copy');
+        mostrarToast("Enlace copiado al portapapeles");
     }
 
     async function compartirNativo() {
-        const urlInput = document.getElementById('shareUrlInput').value;
-        let shareTitle = "Himnario Adventista en Línea";
-        if (currentShareType === 'hymn' && currentHimno) {
-            shareTitle = `Himno ${formatearTituloHimnoHeader(currentHimno)} - Himnario Adventista`;
-        } else if (currentShareType === 'playlist') {
-            shareTitle = `Lista "${obtenerNombreVista(vistaListaActual)}" - Himnario Adventista`;
-        }
-
-        const shareText = obtenerTextoCompartirConHashtag();
-
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(`${shareText}\n${urlInput}`).catch(() => {});
-        }
+        const { url, titulo, textoConHashtag } = obtenerDatosCompartirActuales();
 
         if (navigator.share) {
             try {
                 await navigator.share({
-                    title: shareTitle,
-                    text: shareText,
-                    url: urlInput
+                    title: titulo,
+                    text: textoConHashtag,
+                    url: url
                 });
-                cerrarModalCompartir();
-            } catch (err) {}
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    copiarEnlaceCompartir();
+                }
+            }
         } else {
             copiarEnlaceCompartir();
         }
     }
 
-    function mostrarToast(msg) {
-        let toast = document.getElementById('toastNotification');
+    function mostrarToast(mensaje) {
+        let toast = document.getElementById('appToast');
         if (!toast) {
             toast = document.createElement('div');
-            toast.id = 'toastNotification';
-            toast.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#281c13; color:#f4ece1; border:1px solid rgba(224,185,130,0.35); padding:9px 18px; border-radius:999px; font-size:0.84rem; font-weight:500; box-shadow:0 8px 24px rgba(0,0,0,0.7); z-index:99999; transition:opacity 0.25s;';
+            toast.id = 'appToast';
+            toast.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:rgba(30,21,14,0.96); color:#f4ece1; border:1px solid rgba(224,185,130,0.35); padding:9px 18px; border-radius:999px; font-size:0.83rem; font-weight:500; z-index:2000; box-shadow:0 8px 24px rgba(0,0,0,0.7); transition:opacity 0.25s; text-align:center; max-width:90vw;';
             document.body.appendChild(toast);
         }
-        toast.innerText = msg;
+        toast.innerText = mensaje;
         toast.style.opacity = '1';
-        clearTimeout(toast.hideTimer);
-        toast.hideTimer = setTimeout(() => { toast.style.opacity = '0'; }, 3000);
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2800);
     }
 
-    /* --- CERRAR MODALES AL TOCAR EL FONDO OSCURO --- */
-    document.querySelectorAll('.modal-overlay').forEach(overlay => {
-        overlay.addEventListener('click', (e) => {
-            if (e.target === overlay) {
-                overlay.classList.remove('active');
+    /* --- CERRAR MODALES AL HACER CLIC FUERA --- */
+    document.getElementById('helpModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('helpModal')) cerrarModalAyuda();
+    });
+    document.getElementById('shareModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('shareModal')) cerrarModalCompartir();
+    });
+    document.getElementById('addToPlaylistModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('addToPlaylistModal')) cerrarModalAgregarLista();
+    });
+    document.getElementById('managePlaylistsModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('managePlaylistsModal')) cerrarModalGestionListas();
+    });
+    document.getElementById('offlineModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('offlineModal')) cerrarModalOffline();
+    });
+    document.getElementById('auditModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('auditModal')) cerrarModalAuditoriaR2();
+    });
+    document.getElementById('pcFoldersModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('pcFoldersModal')) cerrarModalCarpetasPC();
+    });
+    document.getElementById('deletePcOfflineModal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('deletePcOfflineModal')) cerrarModalBorrarPC();
+    });
+
+    /* --- INICIALIZACIÓN DE EVENTOS DE AUDIO Y VIDEO --- */
+    function setupMediaEvents() {
+        const slider = document.getElementById('progressSlider');
+        const tCur = document.getElementById('timeCurrent');
+        const tTot = document.getElementById('timeTotal');
+
+        masterAudio.addEventListener('timeupdate', () => {
+            if (useVideoAudioFallback || masterAudio.loop || masterAudio.src === SILENT_AUDIO_DATA_URI) return;
+            if (!isSeeking && masterAudio.duration && !isNaN(masterAudio.duration)) {
+                const pct = (masterAudio.currentTime / masterAudio.duration) * 100;
+                slider.value = pct;
+                pintarColorBarraProgreso(pct);
+                tCur.innerText = formatTime(masterAudio.currentTime);
+                tTot.innerText = formatTime(masterAudio.duration);
+            }
+
+            const activeVid = getActiveVideo();
+            if (activeVid && !document.hidden && activeVid.readyState >= 2 && performance.now() > videoSyncCooldownUntil) {
+                if (!isUserPaused && activeVid.paused) {
+                    activeVid.play().catch(() => {});
+                }
+                const diff = Math.abs(activeVid.currentTime - masterAudio.currentTime);
+                if (diff > 0.35) {
+                    try {
+                        activeVid.currentTime = masterAudio.currentTime;
+                        videoSyncCooldownUntil = performance.now() + 900;
+                    } catch (e) {}
+                }
             }
         });
-    });
 
-    document.getElementById('pcFoldersModal').addEventListener('click', (e) => {
-        if (e.target.id === 'pcFoldersModal') cerrarModalCarpetasPC();
-    });
+        masterAudio.addEventListener('loadedmetadata', () => {
+            if (!useVideoAudioFallback && !masterAudio.loop && masterAudio.src !== SILENT_AUDIO_DATA_URI) {
+                tTot.innerText = formatTime(masterAudio.duration);
+            }
+        });
 
-    document.getElementById('deletePcOfflineModal').addEventListener('click', (e) => {
-        if (e.target.id === 'deletePcOfflineModal') cerrarModalBorrarPC();
-    });
+        [document.getElementById('myMedia1'), document.getElementById('myMedia2')].forEach(vid => {
+            configurarVideoSilencioso(vid);
+            vid.addEventListener('timeupdate', () => {
+                if (!useVideoAudioFallback) return;
+                if (vid !== getActiveVideo()) return;
+                if (!isSeeking && vid.duration && !isNaN(vid.duration)) {
+                    const pct = (vid.currentTime / vid.duration) * 100;
+                    slider.value = pct;
+                    pintarColorBarraProgreso(pct);
+                    tCur.innerText = formatTime(vid.currentTime);
+                    tTot.innerText = formatTime(vid.duration);
+                }
+            });
+            vid.addEventListener('ended', () => {
+                if (useVideoAudioFallback && vid === getActiveVideo()) {
+                    handleMediaEnded();
+                }
+            });
+        });
 
-    document.getElementById('exitConfirmModal').addEventListener('click', (e) => {
-        if (e.target.id === 'exitConfirmModal') cancelarSalidaApp();
-    });
-
-    document.addEventListener('click', (e) => {
-        const pop = document.getElementById('multiScreenPopover');
-        const btn = document.getElementById('multiScreenBtn');
-        if (pop && pop.style.display === 'block' && !pop.contains(e.target) && e.target !== btn) {
-            pop.style.display = 'none';
+        if ('mediaSession' in navigator) {
+            try {
+                navigator.mediaSession.setActionHandler('play', () => {
+                    if (!isCurrentlyPlaying) togglePlay();
+                });
+                navigator.mediaSession.setActionHandler('pause', () => {
+                    if (isCurrentlyPlaying) togglePlay();
+                });
+                navigator.mediaSession.setActionHandler('nexttrack', () => nextHymn());
+                navigator.mediaSession.setActionHandler('previoustrack', () => prevHymn());
+                navigator.mediaSession.setActionHandler('stop', () => stopHymn());
+                navigator.mediaSession.setActionHandler('seekto', (details) => {
+                    const audio = getPrimaryAudioEngine();
+                    const vid = getActiveVideo();
+                    if (audio && audio.duration && typeof details.seekTime === 'number') {
+                        audio.currentTime = details.seekTime;
+                        if (!useVideoAudioFallback && vid && vid.src) {
+                            try { vid.currentTime = details.seekTime; } catch (e) {}
+                        }
+                    }
+                });
+            } catch (e) {}
         }
+
+        const unlockAudio = () => {
+            if (!masterAudioUnlocked) {
+                masterAudioUnlocked = true;
+                if (!currentHimno && masterAudio.paused && !masterAudio.src) {
+                    masterAudio.muted = true;
+                    masterAudio.src = SILENT_AUDIO_DATA_URI;
+                    masterAudio.play().then(() => {
+                        masterAudio.pause();
+                        masterAudio.removeAttribute('src');
+                        masterAudio.muted = isAudioMuted;
+                    }).catch(() => {
+                        masterAudio.removeAttribute('src');
+                        masterAudio.muted = isAudioMuted;
+                    });
+                }
+            }
+            document.removeEventListener('pointerdown', unlockAudio);
+            document.removeEventListener('keydown', unlockAudio);
+        };
+        document.addEventListener('pointerdown', unlockAudio, { passive: true });
+        document.addEventListener('keydown', unlockAudio, { passive: true });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!currentHimno) return;
+            const activeVid = getActiveVideo();
+
+            if (document.hidden) {
+                clearTimeout(visibilityResumeTimer);
+                if (activeVid) {
+                    try { activeVid.pause(); } catch (e) {}
+                }
+
+                if (!isUserPaused && isCurrentlyPlaying) {
+                    if (masterAudio.paused) {
+                        masterAudio.play().catch(() => {});
+                    }
+                    setTimeout(() => {
+                        if (document.hidden && !isUserPaused && masterAudio.paused) {
+                            masterAudio.play().catch(() => {});
+                        }
+                    }, 180);
+                }
+            } else {
+                clearTimeout(visibilityResumeTimer);
+                if (!isUserPaused && isCurrentlyPlaying) {
+                    if (masterAudio.paused) {
+                        masterAudio.play().catch(() => {});
+                    }
+                    if (activeVid && !soloAudioActivo && !document.getElementById('secondaryScreenCheckbox').checked) {
+                        if (!activeVid.src && currentActivePlayUrl) {
+                            configurarVideoSilencioso(activeVid);
+                            activeVid.dataset.loadedUrl = currentActivePlayUrl;
+                            activeVid.src = currentActivePlayUrl;
+                            activeVid.load();
+                        }
+                        if (!isNaN(masterAudio.currentTime)) {
+                            try { activeVid.currentTime = masterAudio.currentTime; } catch (e) {}
+                        }
+                        activeVid.playbackRate = currentSpeed;
+                        videoSyncCooldownUntil = performance.now() + 900;
+                        visibilityResumeTimer = setTimeout(() => {
+                            if (!document.hidden && !isUserPaused && activeVid) {
+                                activeVid.play().catch(() => {});
+                            }
+                        }, 150);
+                    }
+                }
+            }
+        });
+    }
+
+    syncChannel.onmessage = (event) => {
+        if (event.data && event.data.type === 'PROJECTOR_READY') {
+            if (currentHimno) {
+                enviarEstadoAlProyector(isCurrentlyPlaying);
+            }
+        }
+    };
+
+    window.addEventListener('beforeunload', () => {
+        cerrarVentanasProyectorInactivas(new Set());
+        if (obsSocket && obsSocket.readyState === WebSocket.OPEN) {
+            try { obsSocket.close(); } catch (e) {}
+        }
+        syncChannel.postMessage({ type: 'CLOSE' });
     });
 
-    /* --- SOPORTE OFFLINE PWA Y BOTÓN DE INSTALACIÓN --- */
+    /* --- INICIALIZACIÓN DE PWA (SERVICE WORKER E INSTALACIÓN) --- */
     let deferredInstallPrompt = null;
 
     if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+            navigator.serviceWorker.register('./sw.js').then((reg) => {
                 reg.update().catch(() => {});
             }).catch((err) => {
-                console.warn('Service Worker no registrado:', err);
+                console.warn('No se pudo registrar el Service Worker:', err);
             });
-        });
-
-        let swRefreshing = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (swRefreshing) return;
-            swRefreshing = true;
-            window.location.reload();
         });
     }
 
@@ -8221,169 +8109,180 @@
     }
 
     /* =========================================================================
-       GUARDIA DEL BOTÓN ATRÁS EN MÓVIL (EVITAR SALIDA ACCIDENTAL)
+       PROTECCIÓN CONTRA CIERRE ACCIDENTAL CON EL BOTÓN ATRÁS EN MÓVIL / PWA
        ========================================================================= */
-    let salidaConfirmadaPorUsuario = false;
+    let allowAppExit = false;
 
-    function inicializarGuardiaBotonAtras() {
-        if (!window.history || !window.history.pushState) return;
+    function cancelarSalidaApp() {
+        const modal = document.getElementById('exitConfirmModal');
+        if (modal) modal.classList.remove('active');
+    }
+
+    function confirmarSalidaApp() {
+        allowAppExit = true;
+        const modal = document.getElementById('exitConfirmModal');
+        if (modal) modal.classList.remove('active');
+        try { window.close(); } catch (e) {}
+        setTimeout(() => {
+            history.back();
+        }, 50);
+    }
+
+    function inicializarProteccionBotonAtras() {
+        const isMobileOrPwa = /android|iphone|ipad|ipod/i.test(navigator.userAgent)
+            || window.matchMedia('(display-mode: standalone)').matches
+            || navigator.standalone === true;
+
+        if (!isMobileOrPwa) return;
 
         try {
-            window.history.replaceState({ himnarioRootGuard: true }, '', window.location.href);
-            window.history.pushState({ himnarioStayGuard: true }, '', window.location.href);
+            history.replaceState({ himnarioGuard: 'base' }, '');
+            history.pushState({ himnarioGuard: 'active' }, '');
         } catch (e) {}
 
         window.addEventListener('popstate', () => {
-            if (salidaConfirmadaPorUsuario) return;
+            if (allowAppExit) return;
 
-            try {
-                window.history.pushState({ himnarioStayGuard: true }, '', window.location.href);
-            } catch (e) {}
+            const helpModal = document.getElementById('helpModal');
+            if (helpModal && helpModal.classList.contains('active')) {
+                cerrarModalAyuda();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
+            const shareModal = document.getElementById('shareModal');
+            if (shareModal && shareModal.classList.contains('active')) {
+                cerrarModalCompartir();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
+            const addToPlModal = document.getElementById('addToPlaylistModal');
+            if (addToPlModal && addToPlModal.classList.contains('active')) {
+                cerrarModalAgregarLista();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
+            const managePlModal = document.getElementById('managePlaylistsModal');
+            if (managePlModal && managePlModal.classList.contains('active')) {
+                cerrarModalGestionListas();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
+            const offlineModal = document.getElementById('offlineModal');
+            if (offlineModal && offlineModal.classList.contains('active')) {
+                cerrarModalOffline();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
+            const auditModal = document.getElementById('auditModal');
+            if (auditModal && auditModal.classList.contains('active')) {
+                cerrarModalAuditoriaR2();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
+            const pcModal = document.getElementById('pcFoldersModal');
+            if (pcModal && pcModal.classList.contains('active')) {
+                cerrarModalCarpetasPC();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
+            const delPcModal = document.getElementById('deletePcOfflineModal');
+            if (delPcModal && delPcModal.classList.contains('active')) {
+                cerrarModalBorrarPC();
+                history.pushState({ himnarioGuard: 'active' }, '');
+                return;
+            }
 
             if (document.fullscreenElement) {
-                document.exitFullscreen().catch(() => {});
+                try { document.exitFullscreen(); } catch (e) {}
+                history.pushState({ himnarioGuard: 'active' }, '');
                 return;
             }
 
+            history.pushState({ himnarioGuard: 'active' }, '');
             const exitModal = document.getElementById('exitConfirmModal');
-            if (exitModal && exitModal.classList.contains('active')) {
-                cancelarSalidaApp();
-                return;
-            }
-
-            if (document.getElementById('pcFoldersModal').classList.contains('active')) {
-                cerrarModalCarpetasPC();
-                return;
-            }
-            if (document.getElementById('deletePcOfflineModal').classList.contains('active')) {
-                cerrarModalBorrarPC();
-                return;
-            }
-
-            const activeModals = document.querySelectorAll('.modal-overlay.active');
-            if (activeModals.length > 0) {
-                activeModals.forEach(m => m.classList.remove('active'));
-                return;
-            }
-
-            const searchInput = document.getElementById('searchInput');
-            if (searchInput && searchInput.value.trim() !== '') {
-                searchInput.value = '';
-                filtrarHimnos();
-                return;
-            }
-
             if (exitModal) {
                 exitModal.classList.add('active');
             }
         });
     }
 
-    function cancelarSalidaApp() {
-        const exitModal = document.getElementById('exitConfirmModal');
-        if (exitModal) exitModal.classList.remove('active');
-    }
+    function obtenerParametrosInicialesUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const pathParts = window.location.pathname.split('/').filter(Boolean);
+        let hParam = params.get('h') || params.get('himno');
 
-    function confirmarSalidaApp() {
-        salidaConfirmadaPorUsuario = true;
-        cancelarSalidaApp();
-        window.close();
-        setTimeout(() => {
-            try { window.history.go(-2); } catch (e) {}
-        }, 120);
-    }
-
-    /* --- INICIALIZACIÓN --- */
-    window.addEventListener('load', async () => {
-        if (IS_OBS_SOURCE) {
-            inicializarModoReceptorProyector(true);
-            return;
-        }
-        if (IS_NATIVE_PROJECTOR) {
-            inicializarModoReceptorProyector(false);
-            return;
+        if (!hParam && pathParts.length > 0) {
+            const lastSeg = pathParts[pathParts.length - 1];
+            if (/^\d{1,3}$/.test(lastSeg)) {
+                hParam = lastSeg;
+            }
         }
 
-        inicializarGuardiaBotonAtras();
-        inicializarMediaSession();
-        const vid1 = document.getElementById('myMedia1');
-        const vid2 = document.getElementById('myMedia2');
-        configurarVideoSilencioso(vid1);
-        configurarVideoSilencioso(vid2);
-        bindVideoEvents(vid1);
-        bindVideoEvents(vid2);
+        return {
+            h: hParam,
+            modo: params.get('modo'),
+            lista: params.get('lista'),
+            nombre: params.get('nombre')
+        };
+    }
 
-        const autoChk = document.getElementById('autoPlayAllCheckbox');
-        if (autoChk) autoChk.checked = false;
+    window.addEventListener('DOMContentLoaded', async () => {
+        if (IS_NATIVE_PROJECTOR || IS_OBS_SOURCE) {
+            inicializarModoReceptorProyector(IS_OBS_SOURCE);
+            return;
+        }
 
-        pintarColorBarraProgreso(0);
+        const autoPlayChk = document.getElementById('autoPlayAllCheckbox');
+        if (autoPlayChk) autoPlayChk.checked = false;
+
         cargarListasDesdeStorage();
-        await cargarIndiceOffline();
+        setupMediaEvents();
+        detectarPantallas(false);
+        inicializarProteccionBotonAtras();
+
         await inicializarCarpetasPC();
+        await cargarIndiceOffline();
         await cargarTitulosDesdeR2();
         actualizarSelectorListasUI();
         renderList(himnosList);
-        detectarPantallas(false);
+        conectarOBSWebSocket(true);
 
-        const urlParams = new URLSearchParams(window.location.search);
-        const modoParam = urlParams.get('modo');
-        if (modoParam === 'instrumental') {
+        const initialData = obtenerParametrosInicialesUrl();
+        const isInstParam = initialData.modo && initialData.modo.toLowerCase() === 'instrumental';
+
+        if (isInstParam) {
             document.getElementById('instrumentalCheckbox').checked = true;
-            document.getElementById('modeBadge').innerText = "Instrumental";
-        } else if (modoParam === 'cantado') {
-            document.getElementById('instrumentalCheckbox').checked = false;
-            document.getElementById('modeBadge').innerText = "Cantado";
+            document.getElementById('modeBadge').innerText = 'Instrumental';
         }
 
-        const listaParam = urlParams.get('lista');
-        if (listaParam) {
-            const nums = listaParam.split(',')
-                .map(n => parseInt(n.trim(), 10))
-                .filter(n => !isNaN(n) && n >= 1 && n <= 613)
-                .map(n => String(n).padStart(3, '0'));
+        if (initialData.lista) {
+            const nums = initialData.lista
+                .split(',')
+                .map(n => n.trim().padStart(3, '0'))
+                .filter(n => himnosList.some(h => h.num === n));
 
             if (nums.length > 0) {
-                const nombreRecibido = urlParams.get('nombre') || 'Lista Compartida';
-                const sharedId = 'shared_' + Date.now();
-                playlistsState.custom.unshift({
-                    id: sharedId,
-                    name: nombreRecibido,
-                    items: nums
-                });
-                guardarListasEnStorage();
-                vistaListaActual = sharedId;
-                actualizarSelectorListasUI();
-                renderList(getFilteredList());
+                const nombreRecibido = initialData.nombre ? initialData.nombre.trim() : 'Lista compartida';
                 activarColaDeLista(nums, nombreRecibido);
-
-                const firstH = himnosList.find(h => h.num === nums[0]);
-                if (firstH) {
-                    reproducirHimno(firstH, true, false);
+                const firstHymn = himnosList.find(h => h.num === nums[0]);
+                if (firstHymn) {
+                    setTimeout(() => {
+                        reproducirHimno(firstHymn, true, true);
+                    }, 300);
                 }
                 return;
             }
         }
 
-        const himnoParam = urlParams.get('himno');
-        if (himnoParam) {
-            const numBuscado = parseInt(himnoParam, 10);
-            if (!isNaN(numBuscado) && numBuscado >= 1 && numBuscado <= 613) {
-                const numFormateado = String(numBuscado).padStart(3, '0');
-                const foundIdx = himnosList.findIndex(item => item.num === numFormateado);
-                if (foundIdx !== -1) {
-                    currentIndex = foundIdx;
-                    reproducirHimno(himnosList[foundIdx], true, false);
-                }
+        if (initialData.h) {
+            const targetNum = String(parseInt(initialData.h, 10)).padStart(3, '0');
+            const found = himnosList.find(item => item.num === targetNum);
+            if (found) {
+                setTimeout(() => {
+                    reproducirHimno(found, true);
+                }, 300);
             }
         }
-    });
-
-    window.addEventListener('beforeunload', () => {
-        cerrarVentanasProyectorInactivas(new Set());
-        if (projectionWindow && !projectionWindow.closed) {
-            projectionWindow.close();
-        }
-        desconectarOBS();
     });
 </script>
 
