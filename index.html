@@ -6102,6 +6102,17 @@
 
     let proyeccionComoPantallaCompleta = false;
 
+    function esProyeccionSoloPantallaPrincipal() {
+        if (displaysList.length <= 1) return true;
+        const indicesActivos = obtenerIndicesPantallasSeleccionadas();
+        if (indicesActivos.size === 1) {
+            const [unicoIdx] = indicesActivos;
+            const pantalla = displaysList[unicoIdx];
+            if (pantalla && pantalla.isPrimary) return true;
+        }
+        return false;
+    }
+
     async function actualizarModoProyeccion() {
         const checkbox = document.getElementById('secondaryScreenCheckbox');
         const badge = document.getElementById('projectionStatusBadge');
@@ -6112,13 +6123,18 @@
                 await solicitarDetallesPantallasSilencioso();
             }
 
-            // Si solo está la pantalla principal disponible, proyectar funciona igual que Pantalla Completa
-            if (displaysList.length <= 1) {
+            // Si solo hay una pantalla o está seleccionada únicamente la pantalla principal, proyectar hace lo mismo que Pantalla Completa
+            if (esProyeccionSoloPantallaPrincipal()) {
+                cerrarVentanasProyectorInactivas(new Set());
+                syncChannel.postMessage({ type: 'CLOSE' });
+
                 proyeccionComoPantallaCompleta = true;
                 badge.innerText = "Proyectando (Pantalla completa)";
                 badge.style.background = "var(--accent-gold-soft)";
                 badge.style.color = "#e8b36d";
                 badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
+
+                actualizarPortadaSoloAudio();
 
                 const wrapper = document.getElementById('hymn-player-wrapper');
                 if (!document.fullscreenElement && wrapper) {
