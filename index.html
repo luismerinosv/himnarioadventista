@@ -2629,7 +2629,7 @@
                     <option value="-1">Cargando pantallas...</option>
                 </select>
 
-                <button type="button" id="multiScreenBtn" class="btn-mini-pl" style="display:none;" onclick="togglePanelMultiPantalla()" title="Elegir varias pantallas a la vez">+ Pantallas</button>
+                <button type="button" id="multiScreenBtn" class="btn-mini-pl" onclick="togglePanelMultiPantalla()" title="Elegir varias pantallas a la vez">+ Pantallas</button>
 
                 <div id="multiScreenPopover" style="display:none; position:fixed; z-index:99990; background:#1e150e; border:1px solid rgba(224,185,130,0.35); border-radius:10px; padding:10px 12px; box-shadow:0 12px 30px rgba(0,0,0,0.85); min-width:250px;">
                     <div style="font-size:0.76rem; font-weight:700; color:#e3a352; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
@@ -5731,7 +5731,7 @@
 
         const multiBtn = document.getElementById('multiScreenBtn');
         if (multiBtn) {
-            multiBtn.style.display = displaysList.length > 1 ? 'inline-flex' : 'none';
+            multiBtn.style.display = 'inline-flex';
         }
         renderizarCheckboxesMultiPantalla();
     }
@@ -5841,7 +5841,8 @@
             isInternal: true
         }];
 
-        if (window.screen.isExtended) {
+        const esMovil = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+        if (window.screen.isExtended || esMovil) {
             displaysList.push({
                 label: 'Pantalla Externa / Proyector',
                 left: window.screen.availWidth || window.screen.width,
