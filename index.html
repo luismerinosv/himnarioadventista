@@ -2453,38 +2453,7 @@
         #soloAudioCover.loaded {
             display: block;
         }
-        #soloAudioHymnCard {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            padding: 16px 22px;
-            gap: 8px;
-            max-width: 92%;
-            z-index: 1;
-        }
-        #soloAudioCover.loaded + #soloAudioHymnCard {
-            display: none;
-        }
-        .solo-hymn-badge {
-            font-size: clamp(0.75rem, 2.8cqw, 0.98rem);
-            font-weight: 700;
-            letter-spacing: 2px;
-            text-transform: uppercase;
-            color: #e8b36d;
-            background: rgba(198, 128, 50, 0.18);
-            border: 1px solid rgba(216, 144, 62, 0.35);
-            padding: 4px 14px;
-            border-radius: 999px;
-        }
-        .solo-hymn-title {
-            font-size: clamp(1rem, 4.6cqw, 1.85rem);
-            font-weight: 700;
-            color: var(--text-primary);
-            text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
-            line-height: 1.25;
-        }
+
         body.solo-audio-mode .video-element,
         body.projecting-external .video-element {
             display: none !important;
@@ -2569,10 +2538,6 @@
                 </div>
                 <div id="soloAudioCoverBox">
                     <img id="soloAudioCover" alt="Portada del himno">
-                    <div id="soloAudioHymnCard">
-                        <span id="soloHymnBadge" class="solo-hymn-badge">HIMNO</span>
-                        <div id="soloHymnTitle" class="solo-hymn-title"></div>
-                    </div>
                 </div>
                 <video id="myMedia1" class="video-element active" muted preload="auto" crossorigin="anonymous" playsinline disableRemotePlayback></video>
                 <video id="myMedia2" class="video-element" muted preload="auto" crossorigin="anonymous" playsinline disableRemotePlayback></video>
@@ -7360,61 +7325,25 @@
     function actualizarPortadaSoloAudio() {
         sincronizarCuerpoSoloAudio();
         const coverImg = document.getElementById('soloAudioCover');
-        const badgeEl = document.getElementById('soloHymnBadge');
-        const titleEl = document.getElementById('soloHymnTitle');
         if (!coverImg) return;
 
         coverImg.classList.remove('loaded');
         coverImg.removeAttribute('src');
 
-        if (!currentHimno) {
-            if (badgeEl) badgeEl.textContent = 'HIMNO';
-            if (titleEl) titleEl.textContent = '';
-            return;
-        }
-
-        const numInt = parseInt(currentHimno.num, 10);
-        if (badgeEl) badgeEl.textContent = `HIMNO ${numInt}`;
-        if (titleEl) titleEl.textContent = currentHimno.title || '';
+        if (!currentHimno) return;
 
         const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta;
         if (!soloAudioActivo && !hayProyectorExterno) return;
 
         const reqId = ++soloAudioCoverRequestId;
-        const isInst = document.getElementById('instrumentalCheckbox').checked;
-
-        resolverUrlHimnoValida(currentHimno, isInst).then((videoUrl) => {
-            if (reqId !== soloAudioCoverRequestId || !videoUrl) return;
-
-            const tempVid = document.createElement('video');
-            tempVid.crossOrigin = 'anonymous';
-            tempVid.muted = true;
-            tempVid.preload = 'metadata';
-            tempVid.src = videoUrl;
-
-            tempVid.onloadeddata = () => {
-                if (reqId !== soloAudioCoverRequestId) return;
-                tempVid.currentTime = Math.min(0.3, (tempVid.duration || 1) * 0.05);
-            };
-
-            tempVid.onseeked = () => {
-                if (reqId !== soloAudioCoverRequestId) return;
-                try {
-                    const canvas = document.createElement('canvas');
-                    canvas.width = tempVid.videoWidth || 1280;
-                    canvas.height = tempVid.videoHeight || 720;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(tempVid, 0, 0, canvas.width, canvas.height);
-                    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-                    coverImg.src = dataUrl;
-                    coverImg.classList.add('loaded');
-                } catch (e) {
-                } finally {
-                    tempVid.removeAttribute('src');
-                    tempVid.load();
-                }
-            };
-        });
+        const url = `${GITHUB_PAGES_BASE}/portadas/${currentHimno.num}.jpg`;
+        const tester = new Image();
+        tester.onload = () => {
+            if (reqId !== soloAudioCoverRequestId) return;
+            coverImg.src = url;
+            coverImg.classList.add('loaded');
+        };
+        tester.src = url;
     }
 
     /* --- FILTRADO DE LISTA Y RENDERIZADO --- */
@@ -7652,22 +7581,12 @@
                 } else {
                     clickTimer = setTimeout(() => {
                         clickTimer = null;
+                        if (hymnRowPlaybackActive && isCurrentlyPlaying) {
+                            return;
+                        }
                         currentIndex = h.index;
                         currentHimno = h;
-                        if (hymnRowPlaybackActive) {
-                            hymnRowPlaybackActive = false;
-                            if (isCurrentlyPlaying) {
-                                isUserPaused = true;
-                                cancelarRampaVolumen();
-                                const a = getPrimaryAudioEngine();
-                                const v = getActiveVideo();
-                                if (a) a.pause();
-                                if (v) v.pause();
-                                isCurrentlyPlaying = false;
-                                actualizarBotonPlay();
-                                syncChannel.postMessage({ type: 'PAUSE', currentTime: a ? a.currentTime : 0 });
-                            }
-                        }
+                        hymnRowPlaybackActive = false;
                         actualizarPortadaSoloAudio();
                         document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(h);
                         renderList(getFilteredList());
@@ -7697,7 +7616,7 @@
         mostrarToast(autoPlayAll ? "Reproducción continua activada" : "Modo culto: se detiene al finalizar el himno");
     }
 
-    function cambiarModoAudio() {
+    async function cambiarModoAudio() {
         const isInst = document.getElementById('instrumentalCheckbox').checked;
         document.getElementById('modeBadge').innerText = isInst ? 'Instrumental' : 'Cantado';
         prebufferInFlightKey = '';
@@ -7705,37 +7624,164 @@
         actualizarSelectorListasUI();
         renderList(getFilteredList());
 
-        if (currentHimno) {
-            const audio = getPrimaryAudioEngine();
-            const tiempoGuardado = (audio && !isNaN(audio.currentTime)) ? audio.currentTime : 0;
+        if (!currentHimno || !hymnRowPlaybackActive) return;
 
-            isUserPaused = true;
-            isCurrentlyPlaying = false;
-            actualizarBotonPlay();
+        const requestId = ++currentPlayRequestId;
+        const estabaReproduciendo = isCurrentlyPlaying;
+        const tiempoActual = (!useVideoAudioFallback && masterAudio && !isNaN(masterAudio.currentTime))
+            ? masterAudio.currentTime
+            : (getActiveVideo() && !isNaN(getActiveVideo().currentTime) ? getActiveVideo().currentTime : 0);
 
-            reproducirHimno(currentHimno, false, Boolean(colaReproduccionNums)).then(() => {
-                if (tiempoGuardado > 0.1) {
-                    const nuevoAudio = getPrimaryAudioEngine();
-                    const activeVid = getActiveVideo();
-                    if (nuevoAudio) {
-                        const aplicarTiempo = () => {
-                            try { nuevoAudio.currentTime = tiempoGuardado; } catch (e) {}
-                            if (!useVideoAudioFallback && activeVid && activeVid.src) {
-                                try { activeVid.currentTime = tiempoGuardado; } catch (e) {}
-                            }
-                            document.getElementById('timeCurrent').innerText = formatTime(tiempoGuardado);
-                            if (nuevoAudio.duration) {
-                                const pct = (tiempoGuardado / nuevoAudio.duration) * 100;
-                                document.getElementById('progressSlider').value = pct;
-                                pintarColorBarraProgreso(pct);
-                            }
-                        };
+        let localUrl = obtenerUrlGuardadaEnLocal(currentHimno, isInst);
+        const candidates = getHymnCandidateUrls(currentHimno, isInst);
+        let targetUrl = localUrl || candidates[0];
+        let isPlayingLocal = false;
 
-                        if (nuevoAudio.readyState >= 1) {
-                            aplicarTiempo();
-                        } else {
-                            nuevoAudio.addEventListener('loadedmetadata', aplicarTiempo, { once: true });
-                        }
+        if (localUrl) {
+            const blobUrl = await obtenerBlobUrlLocal(localUrl);
+            if (requestId !== currentPlayRequestId) return;
+            if (blobUrl) {
+                targetUrl = blobUrl;
+                isPlayingLocal = true;
+            }
+        }
+
+        if (!isPlayingLocal && esPC) {
+            const pcBlob = await obtenerBlobDesdeCarpetaOfflinePC(currentHimno.num, isInst);
+            if (requestId !== currentPlayRequestId) return;
+            if (pcBlob) {
+                const pcKey = `pc://${claveHimnoPC(currentHimno.num, isInst)}`;
+                if (activeBlobUrls.has(pcKey)) {
+                    targetUrl = activeBlobUrls.get(pcKey);
+                } else {
+                    targetUrl = URL.createObjectURL(pcBlob);
+                    activeBlobUrls.set(pcKey, targetUrl);
+                }
+                isPlayingLocal = true;
+            }
+        }
+
+        let resolvedCandidates = isPlayingLocal ? [targetUrl] : candidates;
+        if (!isPlayingLocal) {
+            const validRemoteUrl = await resolverUrlHimnoValida(currentHimno, isInst);
+            if (requestId !== currentPlayRequestId) return;
+            if (!validRemoteUrl) {
+                mostrarToast(`El número ${parseInt(currentHimno.num, 10)} (${isInst ? 'Instrumental' : 'Cantado'}) no está disponible.`);
+                return;
+            }
+            targetUrl = validRemoteUrl;
+            resolvedCandidates = [validRemoteUrl, ...candidates.filter(u => u !== validRemoteUrl)];
+        }
+
+        const localBadge = document.getElementById('localPlaybackBadge');
+        if (localBadge) localBadge.style.display = isPlayingLocal ? 'inline-block' : 'none';
+
+        currentCandidateUrls = resolvedCandidates;
+        currentCandidateIndex = 0;
+        currentActivePlayUrl = targetUrl;
+        actualizarMetaDatosNavegador(currentHimno);
+
+        const preloadedAudioObj = getAudioPuroDesdeCache(targetUrl, isInst);
+        const playUrlNow = (preloadedAudioObj && preloadedAudioObj.ok) ? preloadedAudioObj.url : targetUrl;
+        currentAudioOnlyBlobUrl = (preloadedAudioObj && preloadedAudioObj.ok && !preloadedAudioObj.directFallback)
+            ? preloadedAudioObj.url
+            : '';
+
+        const resumeTime = (!useVideoAudioFallback && masterAudio && !isNaN(masterAudio.currentTime))
+            ? masterAudio.currentTime
+            : tiempoActual;
+
+        cancelarRampaVolumen();
+        needsAudioFadeIn = false;
+        masterAudio.loop = false;
+        masterAudio.src = playUrlNow;
+        masterAudio.playbackRate = currentSpeed;
+        masterAudio.muted = isAudioMuted;
+        masterAudio.volume = isAudioMuted ? 0 : currentVolume;
+
+        if (resumeTime > 0.05) {
+            try { masterAudio.currentTime = resumeTime; } catch (e) {}
+            masterAudio.addEventListener('loadedmetadata', () => {
+                if (requestId === currentPlayRequestId && resumeTime > 0.05) {
+                    try { masterAudio.currentTime = resumeTime; } catch (e) {}
+                }
+            }, { once: true });
+        }
+
+        if (estabaReproduciendo && !isUserPaused) {
+            masterAudio.play().catch(() => {});
+        } else {
+            masterAudio.load();
+        }
+
+        const activeVid = getActiveVideo();
+        const inactiveVid = getInactiveVideo();
+        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
+
+        if (!document.hidden && !ocultarVideoLocal && inactiveVid) {
+            configurarVideoSilencioso(inactiveVid);
+            inactiveVid.dataset.loadedUrl = targetUrl;
+            inactiveVid.src = targetUrl;
+            inactiveVid.playbackRate = currentSpeed;
+            inactiveVid.load();
+
+            const mostrarVideoCambiado = () => {
+                if (requestId !== currentPlayRequestId) return;
+                inactiveVid.onloadeddata = null;
+                inactiveVid.oncanplay = null;
+                inactiveVid.onerror = null;
+
+                const syncPos = (!isNaN(masterAudio.currentTime) && masterAudio.currentTime > 0.05)
+                    ? masterAudio.currentTime
+                    : resumeTime;
+                if (syncPos > 0.05) {
+                    try { inactiveVid.currentTime = syncPos; } catch (e) {}
+                }
+
+                if (activeVid) {
+                    activeVid.classList.remove('active');
+                    activeVid.pause();
+                }
+                inactiveVid.classList.add('active');
+
+                if (estabaReproduciendo && !isUserPaused && !document.hidden) {
+                    inactiveVid.play().catch(() => {});
+                } else {
+                    inactiveVid.pause();
+                }
+            };
+
+            inactiveVid.onloadeddata = mostrarVideoCambiado;
+            inactiveVid.oncanplay = mostrarVideoCambiado;
+        }
+
+        if (document.getElementById('secondaryScreenCheckbox').checked || obsConnected) {
+            syncChannel.postMessage({
+                type: 'LOAD_AND_PLAY',
+                videoUrl: targetUrl,
+                isPlaying: estabaReproduciendo && !isUserPaused,
+                currentTime: resumeTime,
+                playbackRate: currentSpeed
+            });
+        }
+
+        if (!preloadedAudioObj) {
+            obtenerUrlAudioPuro(targetUrl, isInst).then((audioResult) => {
+                if (requestId !== currentPlayRequestId || !audioResult.ok) return;
+                if (!audioResult.directFallback && audioResult.url && audioResult.url !== targetUrl) {
+                    currentAudioOnlyBlobUrl = audioResult.url;
+                    const savedTime = masterAudio.currentTime || 0;
+                    const wasPlaying = !isUserPaused && isCurrentlyPlaying;
+                    masterAudio.loop = false;
+                    masterAudio.src = audioResult.url;
+                    masterAudio.playbackRate = currentSpeed;
+                    masterAudio.muted = isAudioMuted;
+                    masterAudio.volume = isAudioMuted ? 0 : currentVolume;
+                    if (savedTime > 0.05) {
+                        try { masterAudio.currentTime = savedTime; } catch (e) {}
+                    }
+                    if (wasPlaying) {
+                        masterAudio.play().catch(() => {});
                     }
                 }
             });
