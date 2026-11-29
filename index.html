@@ -1649,51 +1649,82 @@
         /* --- MÓVIL EN VERTICAL --- */
         @media (max-width: 600px) {
             #hymn-player-wrapper {
-                padding: 8px 10px;
+                padding: 6px 8px;
                 border-left: none;
                 border-right: none;
+            }
+
+            #playerContainer {
+                gap: 5px;
+            }
+
+            #playerControls {
+                padding: 6px 8px;
+                gap: 5px;
             }
 
             .checkbox-container {
                 flex-wrap: wrap !important;
                 white-space: nowrap;
-                gap: 5px 6px;
-                padding: 6px 8px;
-                font-size: 0.73rem;
-            }
-
-            .checkbox-right-group {
-                width: 100%;
-                margin-left: 0;
-                justify-content: flex-end;
-                gap: 12px;
-                padding-top: 3px;
-                border-top: 1px solid rgba(224, 185, 130, 0.1);
+                gap: 4px 5px;
+                padding: 5px 7px;
+                font-size: 0.71rem;
             }
 
             .select-pantalla {
-                flex: 1 1 auto;
-                min-width: 0;
-                max-width: 135px !important;
+                flex: 1 1 80px;
+                min-width: 60px;
+                max-width: 125px !important;
                 text-overflow: ellipsis;
                 white-space: nowrap;
                 overflow: hidden;
-                padding: 3px 5px;
-                font-size: 0.71rem;
+                padding: 2px 4px;
+                font-size: 0.69rem;
+            }
+
+            #multiScreenBtn {
+                padding: 2px 5px !important;
+                font-size: 0.66rem !important;
+            }
+
+            #obsControlGroup {
+                padding: 1px 5px !important;
+                gap: 3px !important;
+            }
+
+            #obsConnectBtn {
+                font-size: 0.68rem !important;
+                padding: 1px 2px !important;
+            }
+
+            #obsHymnSceneSelect {
+                max-width: 90px !important;
+                font-size: 0.66rem !important;
+                padding: 1px 3px !important;
+            }
+
+            .checkbox-right-group {
+                width: auto;
+                margin-left: auto;
+                justify-content: flex-end;
+                gap: 8px;
+                padding-top: 0;
+                border-top: none;
             }
 
             .controls-buttons {
                 display: flex;
                 flex-wrap: wrap;
-                gap: 4px;
+                gap: 3px;
                 justify-content: space-between;
+                align-items: center;
             }
 
             .controls-buttons > .btn-ctrl:nth-child(-n+5) {
-                flex: 1 1 calc(20% - 4px);
+                flex: 1 1 calc(20% - 3px);
                 min-width: 0;
-                padding: 5px 2px !important;
-                font-size: clamp(0.65rem, 2.3vw, 0.74rem) !important;
+                padding: 4px 2px !important;
+                font-size: clamp(0.64rem, 2.2vw, 0.72rem) !important;
                 justify-content: center;
                 text-align: center;
                 overflow: hidden;
@@ -1703,51 +1734,82 @@
 
             #shareBtn, #installAppBtn, #saveMp4Btn, #helpBtn {
                 flex: 0 0 auto;
-                padding: 4px 7px !important;
-                font-size: 0.72rem !important;
+                padding: 4px 5px !important;
+                font-size: 0.67rem !important;
+                gap: 3px;
+            }
+
+            #shareBtn svg.ico, #installAppBtn svg.ico, #saveMp4Btn svg.ico {
+                width: 12px;
+                height: 12px;
+            }
+
+            #helpBtn {
+                min-width: 22px;
+                padding: 4px 6px !important;
             }
 
             .volume-container {
                 margin-left: auto !important;
-                gap: 4px;
+                gap: 3px;
+            }
+
+            .speed-container {
+                padding: 1px 2px;
+                gap: 1px;
             }
 
             .btn-speed {
-                width: 17px;
-                height: 18px;
-                font-size: 0.75rem;
+                width: 15px;
+                height: 17px;
+                font-size: 0.72rem;
             }
 
             .speed-display {
-                font-size: 0.68rem;
-                min-width: 32px;
-                padding: 0 2px;
+                font-size: 0.65rem;
+                min-width: 29px;
+                padding: 0 1px;
             }
 
-            .volume-slider { width: 44px !important; }
+            #muteBtn {
+                padding: 3px 4px !important;
+            }
+
+            .volume-slider { width: 34px !important; }
 
             .playlist-header {
-                flex-wrap: wrap;
-                gap: 4px;
+                flex-wrap: nowrap;
+                gap: 3px;
+                overflow-x: auto;
+                scrollbar-width: none;
+            }
+            .playlist-header::-webkit-scrollbar {
+                display: none;
             }
             .playlist-nav-group {
-                display: contents;
+                display: flex;
+                align-items: center;
+                gap: 3px;
+                flex: 1 1 auto;
+                min-width: 0;
             }
             .playlist-right-badges {
                 margin-left: auto;
+                gap: 3px;
+                flex-shrink: 0;
             }
             .playlist-select {
-                max-width: 96px;
-                font-size: 0.71rem;
-                padding: 3px 5px;
+                max-width: 82px;
+                font-size: 0.68rem;
+                padding: 3px 4px;
             }
             .btn-mini-pl {
                 padding: 3px 5px;
-                font-size: 0.66rem;
+                font-size: 0.64rem;
             }
             .mode-badge, .queue-badge {
-                font-size: 0.62rem;
-                padding: 2px 6px;
+                font-size: 0.6rem;
+                padding: 2px 5px;
             }
             .btn-item-icon,
             .btn-dl-mp4 {
