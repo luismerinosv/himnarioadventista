@@ -1655,24 +1655,31 @@
             }
 
             .checkbox-container {
-                flex-wrap: nowrap !important;
+                flex-wrap: wrap !important;
                 white-space: nowrap;
-                gap: 4px;
-                padding: 5px 7px;
-                font-size: 0.71rem;
+                gap: 5px 6px;
+                padding: 6px 8px;
+                font-size: 0.73rem;
             }
 
             .checkbox-right-group {
-                gap: 6px;
+                width: 100%;
+                margin-left: 0;
+                justify-content: flex-end;
+                gap: 12px;
+                padding-top: 3px;
+                border-top: 1px solid rgba(224, 185, 130, 0.1);
             }
 
             .select-pantalla {
-                max-width: 82px !important;
+                flex: 1 1 auto;
+                min-width: 0;
+                max-width: 135px !important;
                 text-overflow: ellipsis;
                 white-space: nowrap;
                 overflow: hidden;
-                padding: 2px 4px;
-                font-size: 0.69rem;
+                padding: 3px 5px;
+                font-size: 0.71rem;
             }
 
             .controls-buttons {
@@ -2488,6 +2495,9 @@
         body.solo-audio-mode.has-active-hymn #soloAudioCoverBox,
         body.projecting-external.has-active-hymn #soloAudioCoverBox {
             display: flex !important;
+            opacity: 1 !important;
+            visibility: visible !important;
+            z-index: 12 !important;
         }
         body.solo-audio-mode.has-active-hymn #posterOverlay,
         body.projecting-external.has-active-hymn #posterOverlay {
@@ -6062,6 +6072,8 @@
         }
     }
 
+    let proyeccionComoPantallaCompleta = false;
+
     async function actualizarModoProyeccion() {
         const checkbox = document.getElementById('secondaryScreenCheckbox');
         const badge = document.getElementById('projectionStatusBadge');
@@ -6072,6 +6084,28 @@
                 await solicitarDetallesPantallasSilencioso();
             }
 
+            // Si solo está la pantalla principal disponible, proyectar funciona igual que Pantalla Completa
+            if (displaysList.length <= 1) {
+                proyeccionComoPantallaCompleta = true;
+                badge.innerText = "Proyectando (Pantalla completa)";
+                badge.style.background = "var(--accent-gold-soft)";
+                badge.style.color = "#e8b36d";
+                badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
+
+                const wrapper = document.getElementById('hymn-player-wrapper');
+                if (!document.fullscreenElement && wrapper) {
+                    const req = wrapper.requestFullscreen || wrapper.webkitRequestFullscreen;
+                    if (req) {
+                        req.call(wrapper).catch(() => {});
+                    }
+                }
+                if (currentHimno && !soloAudioActivo) {
+                    reanudarVideoLocalSinReiniciarAudio();
+                }
+                return;
+            }
+
+            proyeccionComoPantallaCompleta = false;
             const indicesActivos = obtenerIndicesPantallasSeleccionadas();
             cerrarVentanasProyectorInactivas(indicesActivos);
 
@@ -6103,7 +6137,7 @@
             badge.style.color = "#e8b36d";
             badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
 
-            sincronizarCuerpoSoloAudio();
+            actualizarPortadaSoloAudio();
 
             if (currentHimno) {
                 setTimeout(() => {
@@ -6111,6 +6145,12 @@
                 }, 450);
             }
         } else {
+            if (proyeccionComoPantallaCompleta) {
+                proyeccionComoPantallaCompleta = false;
+                if (document.fullscreenElement) {
+                    try { document.exitFullscreen(); } catch (e) {}
+                }
+            }
             cerrarVentanasProyectorInactivas(new Set());
             syncChannel.postMessage({ type: 'CLOSE' });
             badge.innerText = "Pantalla única";
@@ -6118,9 +6158,9 @@
             badge.style.color = "";
             badge.style.borderColor = "";
 
-            sincronizarCuerpoSoloAudio();
+            actualizarPortadaSoloAudio();
             if (currentHimno && !soloAudioActivo) {
-                reproducirHimno(currentHimno, isCurrentlyPlaying, true);
+                reanudarVideoLocalSinReiniciarAudio();
             }
         }
     }
@@ -6680,7 +6720,7 @@
             masterAudio.load();
         }
 
-        const ocultarVideoLocal = soloAudioActivo || document.getElementById('secondaryScreenCheckbox').checked;
+        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
         if (!document.hidden && !ocultarVideoLocal) {
             configurarVideoSilencioso(inactiveVid);
             inactiveVid.dataset.loadedUrl = resolvedTargetUrl;
@@ -7213,25 +7253,89 @@
     let soloAudioActivo = false;
     let soloAudioCoverRequestId = 0;
 
+    function reanudarVideoLocalSinReiniciarAudio() {
+        if (!currentHimno) return;
+        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
+        if (ocultarVideoLocal || document.hidden) return;
+
+        const url = currentActivePlayUrl;
+        if (!url) return;
+
+        const activeVid = getActiveVideo();
+        const inactiveVid = getInactiveVideo();
+        if (!activeVid) return;
+
+        document.getElementById('posterOverlay').style.display = 'none';
+
+        const sincronizarYMostrar = (vid) => {
+            if (!useVideoAudioFallback && !isNaN(masterAudio.currentTime) && masterAudio.currentTime > 0.05) {
+                try { vid.currentTime = masterAudio.currentTime; } catch (e) {}
+            }
+            vid.playbackRate = currentSpeed;
+            if (isCurrentlyPlaying && !document.hidden) {
+                vid.play().catch(() => {});
+            } else {
+                vid.pause();
+            }
+        };
+
+        if (activeVid.dataset.loadedUrl === url && activeVid.readyState >= 2) {
+            activeVid.classList.add('active');
+            if (inactiveVid) inactiveVid.classList.remove('active');
+            sincronizarYMostrar(activeVid);
+            return;
+        }
+
+        const targetVid = inactiveVid || activeVid;
+        configurarVideoSilencioso(targetVid);
+        targetVid.dataset.loadedUrl = url;
+        targetVid.src = url;
+        targetVid.playbackRate = currentSpeed;
+        targetVid.load();
+
+        const onReady = () => {
+            targetVid.onloadeddata = null;
+            targetVid.oncanplay = null;
+            targetVid.onerror = null;
+            if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
+
+            if (targetVid !== activeVid) {
+                activeVid.classList.remove('active');
+                activeVid.pause();
+            }
+            targetVid.classList.add('active');
+            sincronizarYMostrar(targetVid);
+        };
+
+        targetVid.onloadeddata = onReady;
+        targetVid.oncanplay = onReady;
+    }
+
     function toggleSoloAudio() {
         soloAudioActivo = !soloAudioActivo;
         const btn = document.getElementById('btnSoloAudio');
         if (btn) btn.classList.toggle('active', soloAudioActivo);
 
-        sincronizarCuerpoSoloAudio();
         actualizarPortadaSoloAudio();
 
-        if (!soloAudioActivo && currentHimno && !document.getElementById('secondaryScreenCheckbox').checked) {
-            reproducirHimno(currentHimno, isCurrentlyPlaying, true);
+        if (!soloAudioActivo && currentHimno && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta)) {
+            reanudarVideoLocalSinReiniciarAudio();
         }
     }
 
     function sincronizarCuerpoSoloAudio() {
-        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked);
+        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta;
+        const ocultarVideo = soloAudioActivo || hayProyectorExterno;
+        const tieneHimno = Boolean(currentHimno);
+
         document.body.classList.toggle('solo-audio-mode', soloAudioActivo);
         document.body.classList.toggle('projecting-external', hayProyectorExterno);
-        document.body.classList.toggle('has-active-hymn', Boolean(currentHimno));
-        if (soloAudioActivo || hayProyectorExterno) {
+        document.body.classList.toggle('has-active-hymn', tieneHimno);
+
+        const posterEl = document.getElementById('posterOverlay');
+        const coverBoxEl = document.getElementById('soloAudioCoverBox');
+
+        if (ocultarVideo) {
             ['myMedia1', 'myMedia2'].forEach(id => {
                 const v = document.getElementById(id);
                 if (v) {
@@ -7240,6 +7344,16 @@
                     v.dataset.loadedUrl = '';
                 }
             });
+            if (tieneHimno) {
+                if (posterEl) posterEl.style.display = 'none';
+                if (coverBoxEl) coverBoxEl.style.display = 'flex';
+            } else {
+                if (coverBoxEl) coverBoxEl.style.display = 'none';
+                if (posterEl) posterEl.style.display = 'flex';
+            }
+        } else {
+            if (coverBoxEl) coverBoxEl.style.display = 'none';
+            if (posterEl) posterEl.style.display = tieneHimno ? 'none' : 'flex';
         }
     }
 
@@ -7263,7 +7377,7 @@
         if (badgeEl) badgeEl.textContent = `HIMNO ${numInt}`;
         if (titleEl) titleEl.textContent = currentHimno.title || '';
 
-        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked);
+        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta;
         if (!soloAudioActivo && !hayProyectorExterno) return;
 
         const reqId = ++soloAudioCoverRequestId;
@@ -7980,6 +8094,21 @@
             } catch (e) {}
         }
 
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && proyeccionComoPantallaCompleta) {
+                proyeccionComoPantallaCompleta = false;
+                const chk = document.getElementById('secondaryScreenCheckbox');
+                const badge = document.getElementById('projectionStatusBadge');
+                if (chk) chk.checked = false;
+                if (badge) {
+                    badge.innerText = "Pantalla única";
+                    badge.style.background = "";
+                    badge.style.color = "";
+                    badge.style.borderColor = "";
+                }
+            }
+        });
+
         const unlockAudio = () => {
             if (!masterAudioUnlocked) {
                 masterAudioUnlocked = true;
@@ -8028,7 +8157,7 @@
                     if (masterAudio.paused) {
                         masterAudio.play().catch(() => {});
                     }
-                    if (activeVid && !soloAudioActivo && !document.getElementById('secondaryScreenCheckbox').checked) {
+                    if (activeVid && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta)) {
                         if (!activeVid.src && currentActivePlayUrl) {
                             configurarVideoSilencioso(activeVid);
                             activeVid.dataset.loadedUrl = currentActivePlayUrl;
