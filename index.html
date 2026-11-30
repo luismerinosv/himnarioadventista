@@ -9111,9 +9111,9 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 		cargarListasDesdeStorage();
         setupMediaEvents();
-        if (window.electronProjector && typeof initElectronBridge === 'function') {
-            initElectronBridge();
-        }
+		if (window.electronProjector && typeof initElectronNativeProjector === 'function') {
+		    initElectronNativeProjector();
+		}
         await detectarPantallas(false);
         if (!window.electronProjector) {
             solicitarPermisoPantallasAlInicio();
@@ -9170,14 +9170,13 @@ window.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-/* =========================================================================
+	/* =========================================================================
        PUENTE NATIVO DE SEGUNDA PANTALLA PARA ELECTRON (WINDOWS)
        ========================================================================= */
     function initElectronNativeProjector() {
         if (!window.electronProjector || window.__electronBridgeReady) return;
         window.__electronBridgeReady = true;
 
-        // Fuerza re-lectura de pantallas desde Electron en lugar de usar la API web
         solicitarDetallesPantallasSilencioso = async function() {
             await detectarPantallas(false);
             return true;
@@ -9200,7 +9199,6 @@ window.addEventListener('DOMContentLoaded', async () => {
                         isPrimary: Boolean(d.isPrimary),
                         isInternal: Boolean(d.isPrimary)
                     }));
-                    // 'true' permite auto-seleccionar la pantalla externa si existe
                     actualizarSelectPantallas(true);
                     return;
                 }
@@ -9211,14 +9209,12 @@ window.addEventListener('DOMContentLoaded', async () => {
         };
 
         abrirVentanaProyectorEnMonitor = function(screenIdx, targetScreen) {
-            const urlProyector = obtenerUrlLimpiaProyector();
+            const rawUrl = obtenerUrlLimpiaProyector();
+            // Si estamos cargando desde archivo local (file://), pasamos vacío para que main.js use loadFile() con query { projector: '1' }
+            const urlProyector = rawUrl.startsWith('http') ? rawUrl : '';
             const displayId = (targetScreen && targetScreen.id !== undefined) ? targetScreen.id : null;
 
-            window.electronProjector.openProjector(displayId, urlProyector).then(() => {
-                setTimeout(() => {
-                    if (currentHimno) enviarEstadoAlProyector(isCurrentlyPlaying);
-                }, 400);
-            }).catch(err => console.error('Error abriendo proyector Electron:', err));
+            proyeccionOcultaTemporalmente = false;
 
             const proxyWin = {
                 closed: false,
@@ -9227,29 +9223,46 @@ window.addEventListener('DOMContentLoaded', async () => {
                 close: () => {
                     proxyWin.closed = true;
                     window.electronProjector.closeProjector();
+                    actualizarVisibilidadBotonOcultarProyeccion();
                 }
             };
             projectionWindowsMap.set(screenIdx, proxyWin);
+            actualizarVisibilidadBotonOcultarProyeccion();
+
+            window.electronProjector.openProjector(displayId, urlProyector).then(() => {
+                // Asegurar que la ventana externa sea visible si estaba oculta
+                if (typeof window.electronProjector.toggleVisibility === 'function') {
+                    window.electronProjector.toggleVisibility(false);
+                }
+                setTimeout(() => {
+                    if (currentHimno) enviarEstadoAlProyector(isCurrentlyPlaying);
+                }, 350);
+                setTimeout(() => {
+                    if (currentHimno) enviarEstadoAlProyector(isCurrentlyPlaying);
+                }, 950);
+            }).catch(err => console.error('Error abriendo proyector Electron:', err));
+
             return proxyWin;
         };
 
         const origCerrarInactivas = cerrarVentanasProyectorInactivas;
         cerrarVentanasProyectorInactivas = function(indicesActivosSet) {
+            const res = origCerrarInactivas(indicesActivosSet);
             if (!indicesActivosSet || indicesActivosSet.size === 0) {
                 window.electronProjector.closeProjector();
             }
-            return origCerrarInactivas(indicesActivosSet);
+            actualizarVisibilidadBotonOcultarProyeccion();
+            return res;
         };
 
-        // Re-detectar pantallas al abrir el selector o volver a enfocar la ventana
         const screenSel = document.getElementById('screenSelect');
         if (screenSel) {
             screenSel.addEventListener('pointerdown', () => detectarPantallas(false));
         }
         window.addEventListener('focus', () => detectarPantallas(false));
 
-        // Ejecutar inmediatamente para sobrescribir cualquier lectura previa de DOMContentLoaded
         detectarPantallas(false);
+        actualizarVisibilidadBotonOcultarProyeccion();
     }
 
     initElectronNativeProjector();
