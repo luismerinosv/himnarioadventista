@@ -1682,8 +1682,7 @@
                 font-size: 0.69rem;
             }
 
-            #multiScreenBtn,
-            #screenPermBtn {
+            #multiScreenBtn {
                 padding: 2px 5px !important;
                 font-size: 0.66rem !important;
             }
@@ -2694,7 +2693,6 @@
                 </select>
 
                 <button type="button" id="multiScreenBtn" class="btn-mini-pl" onclick="togglePanelMultiPantalla()" title="Elegir varias pantallas a la vez">+ Pantallas</button>
-                <button type="button" id="screenPermBtn" class="btn-mini-pl" onclick="alternarPantallaCompletaVentanaProyector()" title="Activar o salir de pantalla completa en la ventana de proyección abierta">Full Ventana</button>
 
                 <div id="multiScreenPopover" style="display:none; position:fixed; z-index:99990; background:#1e150e; border:1px solid rgba(224,185,130,0.35); border-radius:10px; padding:10px 12px; box-shadow:0 12px 30px rgba(0,0,0,0.85); min-width:250px;">
                     <div style="font-size:0.76rem; font-weight:700; color:#e3a352; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
@@ -5950,9 +5948,10 @@
     }
 
     /* =========================================================================
-       SISTEMA DE PROYECCIÓN: DOBLE PANTALLA NATIVA (WINDOW MANAGEMENT API)
+       SISTEMA DE PROYECCIÓN: PRESENTATION API + FULLSCREEN NATIVO MULTI-PANTALLA
        ========================================================================= */
     let projectionWindowsMap = new Map();
+    let activePresentationConnection = null;
     const URL_PARAMS_APP = new URLSearchParams(window.location.search);
     const IS_NATIVE_PROJECTOR = URL_PARAMS_APP.get('projector') === '1';
     const IS_OBS_SOURCE = URL_PARAMS_APP.get('obs') === '1';
@@ -5966,6 +5965,11 @@
 
     function enviarMensajeAVentanasProyector(mensaje) {
         try { syncChannel.postMessage(mensaje); } catch (e) {}
+        if (activePresentationConnection && activePresentationConnection.state === 'connected') {
+            try {
+                activePresentationConnection.send(JSON.stringify(mensaje));
+            } catch (e) {}
+        }
         projectionWindowsMap.forEach((win) => {
             if (win && !win.closed && !win.isExtensionManaged) {
                 try {
@@ -6014,9 +6018,6 @@
                 }
             };
 
-            // Con el permiso "Gestión de ventanas" (window-management) en Permitir,
-            // documentElement.requestFullscreen({ screen: screenObj }) coloca la ventana
-            // en pantalla completa directamente en el monitor destino sin barra superior.
             if (screenObj && typeof screenObj === 'object') {
                 return intentar(root, { screen: screenObj })
                     .catch(() => stage ? intentar(stage, { screen: screenObj }) : Promise.reject())
@@ -6033,89 +6034,7 @@
         }
     }
 
-    function actualizarEstadoBotonPermisoPantallas(concedido) {
-        const btn = document.getElementById('screenPermBtn');
-        if (!btn) return;
-        let algunaEnFull = false;
-        projectionWindowsMap.forEach((win) => {
-            if (win && !win.closed && !win.isExtensionManaged) {
-                try {
-                    const doc = win.document;
-                    if (doc && (doc.fullscreenElement || doc.webkitFullscreenElement)) {
-                        algunaEnFull = true;
-                    }
-                } catch (e) {}
-            }
-        });
-        if (algunaEnFull) {
-            btn.textContent = 'Salir Full Vent.';
-            btn.classList.add('active');
-            btn.title = 'Salir de pantalla completa en la ventana proyectada';
-        } else {
-            btn.textContent = 'Full Ventana';
-            btn.classList.remove('active');
-            btn.title = 'Poner la ventana de proyección abierta en pantalla completa';
-        }
-    }
-
-    async function alternarPantallaCompletaVentanaProyector() {
-        const ventanasAbiertas = [];
-        projectionWindowsMap.forEach((win, idx) => {
-            if (win && !win.closed && !win.isExtensionManaged) {
-                ventanasAbiertas.push({ win, idx });
-            }
-        });
-
-        if (ventanasAbiertas.length === 0) {
-            mostrarToast("Primero activa 'Proyectar en' para abrir la ventana de proyección.");
-            return;
-        }
-
-        let algunaEnFullscreen = false;
-        ventanasAbiertas.forEach(({ win }) => {
-            try {
-                const doc = win.document;
-                if (doc && (doc.fullscreenElement || doc.webkitFullscreenElement)) {
-                    algunaEnFullscreen = true;
-                }
-            } catch (e) {}
-        });
-
-        if (algunaEnFullscreen) {
-            for (const { win } of ventanasAbiertas) {
-                try {
-                    const doc = win.document;
-                    if (doc && (doc.fullscreenElement || doc.webkitFullscreenElement)) {
-                        const exitReq = doc.exitFullscreen || doc.webkitExitFullscreen || doc.msExitFullscreen;
-                        if (exitReq) await exitReq.call(doc);
-                    }
-                } catch (e) {}
-            }
-            actualizarEstadoBotonPermisoPantallas();
-            mostrarToast("Ventana restaurada (salió de pantalla completa).");
-            return;
-        }
-
-        if ('getScreenDetails' in window && rawScreenDetailsScreens.length === 0) {
-            try { await solicitarDetallesPantallasSilencioso(); } catch (e) {}
-        }
-
-        let activadas = 0;
-        for (const { win, idx } of ventanasAbiertas) {
-            const targetScreen = displaysList[idx] || null;
-            const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
-            try { win.focus(); } catch (e) {}
-            const ok = await solicitarPantallaCompletaEnVentana(win, rawScreen);
-            if (ok) activadas++;
-        }
-
-        actualizarEstadoBotonPermisoPantallas();
-        if (activadas > 0) {
-            mostrarToast("Pantalla completa activada en la ventana proyectada.");
-        } else {
-            mostrarToast("No se pudo activar automáticamente; haz clic dentro de la ventana proyectada.");
-        }
-    }
+    function actualizarEstadoBotonPermisoPantallas() {}
 
     function abrirVentanaProyectorEnMonitor(screenIdx, targetScreen) {
         const left = targetScreen ? Math.round(targetScreen.left) : (window.screen.availWidth || 1920);
@@ -6125,7 +6044,7 @@
         const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
         const urlProyector = obtenerUrlLimpiaProyector();
 
-        // Respaldo opcional si el usuario instaló la extensión de Chrome
+        // 1. Extensión de Chrome si está presente (abre ventana 100% fullscreen nativa)
         if (extensionProyectorDetectada) {
             window.postMessage({
                 type: 'HIMNARIO_ABRIR_PROYECTOR',
@@ -6140,9 +6059,8 @@
             return { isExtensionManaged: true };
         }
 
+        // 2. Ventana limpia sin barra de direcciones (about:blank) + Fullscreen automático
         const winName = `HimnarioProyector_${screenIdx}`;
-        // Con el permiso "Gestión de ventanas" en Permitir, popup=yes + left/top/width/height + fullscreen
-        // permite abrir la ventana limpia sin barra de direcciones directamente en el monitor destino.
         const popupFeatures = `popup=yes,left=${left},top=${top},width=${width},height=${height},fullscreen=yes,menubar=no,toolbar=no,location=no,status=no,scrollbars=no,resizable=yes`;
 
         let win = projectionWindowsMap.get(screenIdx);
@@ -6176,7 +6094,6 @@
                 win.resizeTo(width, height);
             } catch (e) {}
 
-            // Llamada inmediata dentro del gesto de clic del usuario usando Gestión de ventanas + screenObj
             solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk) => {
                 if (!fsOk && win && !win.closed) {
                     try {
@@ -6230,7 +6147,6 @@
             if (fsPrompt) {
                 fsPrompt.style.display = doc.fullscreenElement ? 'none' : 'block';
             }
-            actualizarEstadoBotonPermisoPantallas();
         });
         win.addEventListener('keydown', (e) => {
             if (e.key === 'F11') {
@@ -6476,6 +6392,67 @@
             const indicesActivos = obtenerIndicesPantallasSeleccionadas();
             cerrarVentanasProyectorInactivas(indicesActivos);
 
+            // Si hay una sola pantalla externa y el navegador soporta PresentationRequest (Chrome/Edge en PC),
+            // intentar primero Presentation API nativa (proyecta en pantalla completa pura sin barra de título).
+            if ('PresentationRequest' in window && indicesActivos.size === 1 && !extensionProyectorDetectada) {
+                const [unicoIdx] = indicesActivos;
+                const targetScreen = displaysList[unicoIdx] || displaysList[0];
+                const presReq = new PresentationRequest([obtenerUrlLimpiaProyector()]);
+                presReq.start().then((conn) => {
+                    activePresentationConnection = conn;
+                    badge.innerText = `Proyectando: ${targetScreen ? targetScreen.label : 'Pantalla Externa'}`;
+                    badge.style.background = "var(--accent-gold-soft)";
+                    badge.style.color = "#e8b36d";
+                    badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
+                    actualizarPortadaSoloAudio();
+
+                    conn.onconnect = () => {
+                        if (currentHimno) {
+                            enviarEstadoAlProyector(isCurrentlyPlaying);
+                        }
+                    };
+                    conn.onclose = () => {
+                        activePresentationConnection = null;
+                        if (checkbox.checked) {
+                            checkbox.checked = false;
+                            actualizarModoProyeccion();
+                        }
+                    };
+                    conn.onterminate = () => {
+                        activePresentationConnection = null;
+                        if (checkbox.checked) {
+                            checkbox.checked = false;
+                            actualizarModoProyeccion();
+                        }
+                    };
+                }).catch((err) => {
+                    // Si el usuario cancela el selector nativo o falla, usar ventana directa en el monitor elegido
+                    if (err && err.name === 'NotAllowedError') {
+                        checkbox.checked = false;
+                        badge.innerText = "Pantalla única";
+                        badge.style.background = "";
+                        badge.style.color = "";
+                        badge.style.borderColor = "";
+                        sincronizarCuerpoSoloAudio();
+                        return;
+                    }
+                    const win = abrirVentanaProyectorEnMonitor(unicoIdx, targetScreen);
+                    if (win) {
+                        badge.innerText = `Proyectando: ${targetScreen ? targetScreen.label : 'Pantalla Externa'}`;
+                        badge.style.background = "var(--accent-gold-soft)";
+                        badge.style.color = "#e8b36d";
+                        badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
+                        actualizarPortadaSoloAudio();
+                        if (currentHimno) {
+                            setTimeout(() => enviarEstadoAlProyector(isCurrentlyPlaying), 200);
+                        }
+                    } else {
+                        checkbox.checked = false;
+                    }
+                });
+                return;
+            }
+
             let abiertas = 0;
             const nombres = [];
             indicesActivos.forEach(idx => {
@@ -6531,7 +6508,11 @@
                     try { document.exitFullscreen(); } catch (e) {}
                 }
             }
-            // Cerrar inmediatamente todas las ventanas proyectadas al desmarcar "Proyectar en"
+            // Cerrar inmediatamente presentación nativa y todas las ventanas proyectadas al desmarcar "Proyectar en"
+            if (activePresentationConnection) {
+                try { activePresentationConnection.terminate(); } catch (e) {}
+                activePresentationConnection = null;
+            }
             cerrarVentanasProyectorInactivas(new Set());
             enviarMensajeAVentanasProyector({ type: 'CLOSE' });
             badge.innerText = "Pantalla única";
@@ -6732,6 +6713,22 @@
                 }
             }
         };
+
+        // Soporte receptor para Presentation API nativa de Chrome/Edge (sin barra de título ni bordes)
+        if (navigator.presentation && navigator.presentation.receiver) {
+            navigator.presentation.receiver.connectionList.then((list) => {
+                const enlazarConexion = (conn) => {
+                    conn.onmessage = (ev) => {
+                        try {
+                            const parsed = JSON.parse(ev.data);
+                            syncChannel.onmessage({ data: parsed });
+                        } catch (e) {}
+                    };
+                };
+                list.connections.forEach(enlazarConexion);
+                list.onconnectionavailable = (ev) => enlazarConexion(ev.connection);
+            }).catch(() => {});
+        }
 
         syncChannel.postMessage({ type: 'PROJECTOR_READY' });
     }
@@ -6938,6 +6935,13 @@
             }
         }
 
+        projectionWindowsMap.forEach((win, idx) => {
+            if (win && !win.closed && !win.isExtensionManaged) {
+                const targetScreen = displaysList[idx];
+                const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
+                solicitarPantallaCompletaEnVentana(win, rawScreen);
+            }
+        });
         enviarMensajeAVentanasProyector({
             type: 'LOAD_AND_PLAY',
             videoUrl: videoUrl,
