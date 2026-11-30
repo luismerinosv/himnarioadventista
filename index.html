@@ -2666,9 +2666,14 @@
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     <span id="saveMp4BtnLabel">Este Himno</span>
                 </button>
+				<button class="btn-ctrl" id="refreshAppBtn" onclick="actualizarProgramaManual()" title="Buscar y aplicar actualizaciones del himnario">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    <span>Actualizar</span>
+                </button>
+                <button class="btn-ctrl" id="helpBtn" onclick="abrirModalAyuda()" title="Características y guía de uso" aria-label="Características y guía de uso">?</button>
                 <button class="btn-ctrl" id="helpBtn" onclick="abrirModalAyuda()" title="Características y guía de uso" aria-label="Características y guía de uso">?</button>
                 <span class="esc-notice">(Presiona ESC para salir)</span>
-
+				
                 <div class="volume-container">
                     <div class="speed-container" title="Velocidad de reproducción (Toca el valor para volver a 1.00x)">
                         <button class="btn-speed" onclick="changeSpeed(-0.05)" title="Reducir velocidad (-0.05x)">-</button>
@@ -6441,10 +6446,30 @@
         return false;
     }
 
+    function estaPantallaPrincipalIncluidaEnProyeccion() {
+        const chk = document.getElementById('secondaryScreenCheckbox');
+        if (!chk || !chk.checked) return false;
+        const indicesActivos = obtenerIndicesPantallasSeleccionadas();
+        for (const idx of indicesActivos) {
+            const p = displaysList[idx];
+            if (p && p.isPrimary) return true;
+        }
+        return false;
+    }
+
+    function debeOcultarVideoEnPrincipal() {
+        if (soloAudioActivo) return true;
+        const chk = document.getElementById('secondaryScreenCheckbox');
+        if (!chk || !chk.checked) return false;
+        if (proyeccionComoPantallaCompleta) return false;
+        // Si la pantalla principal TAMBIÉN fue marcada en "+ Pantallas", se muestra el video
+        if (estaPantallaPrincipalIncluidaEnProyeccion()) return false;
+        return true;
+    }
+
     function actualizarModoProyeccion() {
         const checkbox = document.getElementById('secondaryScreenCheckbox');
         const badge = document.getElementById('projectionStatusBadge');
-
         if (checkbox.checked) {
             // Si aún no se tienen detalles de monitores, disparar la solicitud en segundo plano
             // SIN bloquear el flujo síncrono del clic
@@ -6475,11 +6500,14 @@
                 if (currentHimno && !soloAudioActivo) {
                     reanudarVideoLocalSinReiniciarAudio();
                 }
-                return;
+				return;
             }
 
             proyeccionComoPantallaCompleta = false;
-            const indicesActivos = obtenerIndicesPantallasSeleccionadas();
+            const todosLosIndices = obtenerIndicesPantallasSeleccionadas();
+            const indicesActivos = new Set(
+                [...todosLosIndices].filter(idx => !(displaysList[idx] && displaysList[idx].isPrimary))
+            );
             cerrarVentanasProyectorInactivas(indicesActivos);
 
             // Si hay una sola pantalla externa y el navegador soporta PresentationRequest (Chrome/Edge en PC),
@@ -6576,7 +6604,7 @@
             badge.style.color = "#e8b36d";
             badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
 
-            actualizarPortadaSoloAudio();
+			actualizarPortadaSoloAudio();
 
             if (promesaDetalles) {
                 promesaDetalles.then((ok) => {
@@ -6584,7 +6612,7 @@
                     const nuevosIndices = obtenerIndicesPantallasSeleccionadas();
                     nuevosIndices.forEach(idx => {
                         const targetScreen = displaysList[idx] || displaysList[0];
-                        if (targetScreen) {
+                        if (targetScreen && !targetScreen.isPrimary) {
                             abrirVentanaProyectorEnMonitor(idx, targetScreen);
                         }
                     });
@@ -6593,6 +6621,9 @@
 
             if (currentHimno) {
                 enviarEstadoAlProyector(isCurrentlyPlaying);
+                if (!debeOcultarVideoEnPrincipal()) {
+                    reanudarVideoLocalSinReiniciarAudio();
+                }
             }
         } else {
             if (proyeccionComoPantallaCompleta) {
