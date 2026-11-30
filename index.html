@@ -2516,13 +2516,24 @@
             display: block;
         }
 
-        body.solo-audio-mode .video-element,
-        body.projecting-external .video-element {
+        body:not(.projector-window):not(.obs-browser-source).solo-audio-mode .video-element,
+        body:not(.projector-window):not(.obs-browser-source).projecting-external .video-element {
             display: none !important;
             opacity: 0 !important;
             visibility: hidden !important;
             pointer-events: none !important;
             transition: none !important;
+        }
+        body.projector-window #hymn-player-wrapper,
+        body.projector-window #ptrIndicator {
+            display: none !important;
+        }
+        body.projector-window #nativeProjectionStage {
+            display: flex !important;
+        }
+        .btn-ctrl, .btn-speed, .btn-mini-pl, .btn-solo-audio, .row-ctrl-btn, .play-bullet, .btn-item-icon, .btn-dl-mp4 {
+            touch-action: manipulation;
+            user-select: none;
         }
         body.solo-audio-mode.has-active-hymn #soloAudioCoverBox,
         body.projecting-external.has-active-hymn #soloAudioCoverBox {
@@ -6173,10 +6184,14 @@
                 const iniciarReproduccionEnVideo = () => {
                     if (reqId !== videoLoadRequestId) return;
                     try { nextV.currentTime = data.currentTime || 0; } catch (e) {}
+                    activeV.style.transition = 'none';
                     activeV.style.opacity = '0';
+                    activeV.style.visibility = 'hidden';
                     activeV.style.zIndex = '1';
                     activeV.pause();
 
+                    nextV.style.transition = 'opacity 0.14s ease-out';
+                    nextV.style.visibility = 'visible';
                     nextV.style.opacity = '1';
                     nextV.style.zIndex = '2';
                     activeV = nextV;
@@ -6228,25 +6243,28 @@
                     activeV.currentTime = data.currentTime;
                 }
             } else if (data.type === 'STOP') {
-                // Invalidar cualquier carga pendiente de video para que no tape la portada al terminar de cargar
                 videoLoadRequestId++;
-                [v1, v2].forEach(v => {
-                    if (v) {
-                        v.onloadeddata = null;
-                        v.oncanplay = null;
-                        v.pause();
-                        v.removeAttribute('src');
-                        try { v.load(); } catch (e) {}
-                        v.style.opacity = '0';
-                        v.style.zIndex = '1';
-                    }
-                });
-                currentUrl = '';
                 if (poster) {
                     poster.style.display = 'flex';
                     poster.style.opacity = '1';
                     poster.style.zIndex = '10';
                 }
+                [v1, v2].forEach(v => {
+                    if (v) {
+                        v.onloadedmetadata = null;
+                        v.onloadeddata = null;
+                        v.oncanplay = null;
+                        v.onerror = null;
+                        v.pause();
+                        v.style.transition = 'none';
+                        v.style.opacity = '0';
+                        v.style.visibility = 'hidden';
+                        v.style.zIndex = '1';
+                        v.removeAttribute('src');
+                        try { v.load(); } catch (e) {}
+                    }
+                });
+                currentUrl = '';
             } else if (data.type === 'SYNC_TIME') {
                 if (activeV.src && Math.abs(activeV.currentTime - data.currentTime) > 0.35) {
                     activeV.currentTime = data.currentTime;
@@ -6412,9 +6430,9 @@
             const indicesActivos = obtenerIndicesPantallasSeleccionadas();
             cerrarVentanasProyectorInactivas(indicesActivos);
 
-            // Si hay una sola pantalla externa y el navegador soporta PresentationRequest (Chrome/Edge en PC),
-            // intentar primero Presentation API nativa (proyecta en pantalla completa pura sin barra de título).
-            if ('PresentationRequest' in window && indicesActivos.size === 1 && !extensionProyectorDetectada) {
+            // Usar ventana directa en el monitor elegido por defecto para apertura instantánea sin retraso de diálogos;
+            // PresentationRequest solo si no hay pantalla externa detectada con coordenadas o si falla.
+            if (false && 'PresentationRequest' in window && indicesActivos.size === 1 && !extensionProyectorDetectada) {
                 const [unicoIdx] = indicesActivos;
                 const targetScreen = displaysList[unicoIdx] || displaysList[0];
                 const presReq = new PresentationRequest([obtenerUrlLimpiaProyector()]);
@@ -6522,9 +6540,12 @@
             }
 
             if (currentHimno) {
+                enviarEstadoAlProyector(isCurrentlyPlaying);
                 setTimeout(() => {
-                    enviarEstadoAlProyector(isCurrentlyPlaying);
-                }, 200);
+                    if (document.getElementById('secondaryScreenCheckbox').checked && currentHimno) {
+                        enviarEstadoAlProyector(isCurrentlyPlaying);
+                    }
+                }, 140);
             }
         } else {
             if (proyeccionComoPantallaCompleta) {
@@ -6563,9 +6584,11 @@
         let videoLoadRequestId = 0;
 
         document.title = esModoOBS ? 'Himnario Adventista - OBS' : 'Proyector - Himnario Adventista';
+        document.body.classList.remove('solo-audio-mode', 'projecting-external');
         if (esModoOBS) {
             document.body.classList.add('obs-browser-source');
         } else {
+            document.body.classList.add('projector-window');
             const wrapper = document.getElementById('hymn-player-wrapper');
             if (wrapper) wrapper.style.display = 'none';
             stage.style.display = 'flex';
@@ -6651,11 +6674,15 @@
 
                 const iniciarReproduccionEnVideo = () => {
                     if (reqId !== videoLoadRequestId) return;
-                    nextV.currentTime = data.currentTime || 0;
+                    try { nextV.currentTime = data.currentTime || 0; } catch (e) {}
+                    activeV.style.transition = 'none';
                     activeV.style.opacity = '0';
+                    activeV.style.visibility = 'hidden';
                     activeV.style.zIndex = '1';
                     activeV.pause();
 
+                    nextV.style.transition = 'opacity 0.14s ease-out';
+                    nextV.style.visibility = 'visible';
                     nextV.style.opacity = '1';
                     nextV.style.zIndex = '2';
                     activeV = nextV;
@@ -6706,21 +6733,25 @@
                 }
             } else if (data.type === 'STOP') {
                 videoLoadRequestId++;
-                [v1, v2].forEach(v => {
-                    if (v) {
-                        v.onloadeddata = null;
-                        v.oncanplay = null;
-                        v.pause();
-                        v.removeAttribute('src');
-                        try { v.load(); } catch (e) {}
-                        v.style.opacity = '0';
-                        v.style.zIndex = '1';
-                    }
-                });
-                currentUrl = '';
                 poster.style.display = 'flex';
                 poster.style.opacity = '1';
                 poster.style.zIndex = '10';
+                [v1, v2].forEach(v => {
+                    if (v) {
+                        v.onloadedmetadata = null;
+                        v.onloadeddata = null;
+                        v.oncanplay = null;
+                        v.onerror = null;
+                        v.pause();
+                        v.style.transition = 'none';
+                        v.style.opacity = '0';
+                        v.style.visibility = 'hidden';
+                        v.style.zIndex = '1';
+                        v.removeAttribute('src');
+                        try { v.load(); } catch (e) {}
+                    }
+                });
+                currentUrl = '';
             } else if (data.type === 'SYNC_TIME') {
                 if (activeV.src && Math.abs(activeV.currentTime - data.currentTime) > 0.35) {
                     activeV.currentTime = data.currentTime;
@@ -7127,6 +7158,15 @@
         let resolvedCandidates = isPlayingLocal ? [localBlobUrl] : candidates;
 
         if (!isPlayingLocal) {
+            if (document.getElementById('secondaryScreenCheckbox').checked || obsConnected || activePresentationConnection || projectionWindowsMap.size > 0) {
+                enviarMensajeAVentanasProyector({
+                    type: 'LOAD_AND_PLAY',
+                    videoUrl: initialUrl,
+                    isPlaying: autoPlay,
+                    currentTime: 0,
+                    playbackRate: currentSpeed
+                });
+            }
             const validRemoteUrl = await resolverUrlHimnoValida(h, isInst);
             if (requestId !== currentPlayRequestId) return;
 
@@ -7229,18 +7269,27 @@
         scrollToActiveItem(h.num);
 
         if (document.getElementById('secondaryScreenCheckbox').checked || obsConnected || activePresentationConnection || projectionWindowsMap.size > 0) {
-            (async () => {
-                const projectorVideoUrl = resolvedTargetUrl.startsWith('blob:')
-                    ? (await resolverUrlHimnoValida(h, isInst) || getHymnVideoUrl(h, isInst))
-                    : resolvedTargetUrl;
+            if (!resolvedTargetUrl.startsWith('blob:')) {
                 enviarMensajeAVentanasProyector({
                     type: 'LOAD_AND_PLAY',
-                    videoUrl: projectorVideoUrl,
+                    videoUrl: resolvedTargetUrl,
                     isPlaying: autoPlay,
-                    currentTime: 0,
+                    currentTime: masterAudio.currentTime || 0,
                     playbackRate: currentSpeed
                 });
-            })();
+            } else {
+                (async () => {
+                    const projectorVideoUrl = await resolverUrlHimnoValida(h, isInst) || getHymnVideoUrl(h, isInst);
+                    if (requestId !== currentPlayRequestId) return;
+                    enviarMensajeAVentanasProyector({
+                        type: 'LOAD_AND_PLAY',
+                        videoUrl: projectorVideoUrl,
+                        isPlaying: autoPlay,
+                        currentTime: masterAudio.currentTime || 0,
+                        playbackRate: currentSpeed
+                    });
+                })();
+            }
             if (obsConnected && autoPlay) {
                 const targetScene = document.getElementById('obsHymnSceneSelect')?.value;
                 if (targetScene) cambiarEscenaEnOBS(targetScene);
@@ -7293,16 +7342,31 @@
 
         if (isCurrentlyPlaying) {
             isUserPaused = true;
+            isCurrentlyPlaying = false;
             cancelarRampaVolumen();
             if (audio) audio.pause();
             if (!useVideoAudioFallback && activeVid) activeVid.pause();
-            isCurrentlyPlaying = false;
             actualizarBotonPlay();
-            renderList(getFilteredList());
+            const rowToggleBtn = document.querySelector('#playlist .row-btn-toggle');
+            if (rowToggleBtn) {
+                rowToggleBtn.innerHTML = ICON_PLAY;
+                rowToggleBtn.title = 'Reanudar';
+            } else {
+                renderList(getFilteredList());
+            }
             if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
             enviarMensajeAVentanasProyector({ type: 'PAUSE', currentTime: audio ? audio.currentTime : 0 });
         } else {
             isUserPaused = false;
+            isCurrentlyPlaying = true;
+            actualizarBotonPlay();
+            const rowToggleBtn = document.querySelector('#playlist .row-btn-toggle');
+            if (rowToggleBtn) {
+                rowToggleBtn.innerHTML = ICON_PAUSE;
+                rowToggleBtn.title = 'Pausar';
+            } else {
+                renderList(getFilteredList());
+            }
             if (!useVideoAudioFallback) {
                 masterAudio.volume = isAudioMuted ? 0 : currentVolume;
             }
@@ -7310,7 +7374,7 @@
                 audio.playbackRate = currentSpeed;
                 audio.play().catch(() => {});
             }
-            if (!useVideoAudioFallback && activeVid && !document.hidden) {
+            if (!useVideoAudioFallback && activeVid && !document.hidden && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta)) {
                 if (!activeVid.src && currentActivePlayUrl) {
                     configurarVideoSilencioso(activeVid);
                     activeVid.dataset.loadedUrl = currentActivePlayUrl;
@@ -7323,9 +7387,6 @@
                 activeVid.playbackRate = currentSpeed;
                 activeVid.play().catch(() => {});
             }
-            isCurrentlyPlaying = true;
-            actualizarBotonPlay();
-            renderList(getFilteredList());
             if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
             enviarMensajeAVentanasProyector({
                 type: 'PLAY',
@@ -7338,32 +7399,39 @@
     function stopHymn() {
         currentPlayRequestId++;
         isUserPaused = true;
+        isCurrentlyPlaying = false;
+        hymnRowPlaybackActive = false;
+        currentHimno = null;
+        currentIndex = -1;
+        currentActivePlayUrl = '';
+        currentAudioOnlyBlobUrl = '';
+        useVideoAudioFallback = false;
+
+        // Enviar STOP inmediatamente a la segunda pantalla y OBS antes de cualquier operación de DOM
+        enviarMensajeAVentanasProyector({ type: 'STOP' });
+
         limpiarColaDeLista();
         cancelarRampaVolumen();
 
         masterAudio.pause();
         masterAudio.removeAttribute('src');
-        masterAudio.load();
+        try { masterAudio.load(); } catch (e) {}
 
         const vid1 = document.getElementById('myMedia1');
         const vid2 = document.getElementById('myMedia2');
         [vid1, vid2].forEach(v => {
             if (v) {
+                v.onloadeddata = null;
+                v.oncanplay = null;
+                v.onerror = null;
                 v.pause();
                 v.removeAttribute('src');
                 v.dataset.loadedUrl = '';
-                v.load();
+                try { v.load(); } catch (e) {}
             }
         });
 
-        isCurrentlyPlaying = false;
-        hymnRowPlaybackActive = false;
-        currentHimno = null;
-        currentIndex = -1;
         actualizarPortadaSoloAudio();
-        currentActivePlayUrl = '';
-        currentAudioOnlyBlobUrl = '';
-        useVideoAudioFallback = false;
 
         document.getElementById('posterOverlay').style.display = 'flex';
         document.getElementById('playerCurrentTitle').innerText = "Seleccione un himno para comenzar";
@@ -7377,7 +7445,6 @@
 
         document.title = "Himnario Adventista en Línea";
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
-        enviarMensajeAVentanasProyector({ type: 'STOP' });
     }
 
     function actualizarBotonPlay() {
@@ -7827,8 +7894,17 @@
 
         actualizarPortadaSoloAudio();
 
-        if (!soloAudioActivo && currentHimno && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta)) {
+        const proyectandoExterno = document.getElementById('secondaryScreenCheckbox')?.checked && !proyeccionComoPantallaCompleta;
+        if (!soloAudioActivo && currentHimno && !proyectandoExterno) {
             reanudarVideoLocalSinReiniciarAudio();
+        }
+
+        if (proyectandoExterno || obsConnected || activePresentationConnection || projectionWindowsMap.size > 0) {
+            if (currentHimno) {
+                enviarEstadoAlProyector(isCurrentlyPlaying);
+            } else {
+                enviarMensajeAVentanasProyector({ type: 'STOP' });
+            }
         }
     }
 
@@ -8120,20 +8196,22 @@
                     clearTimeout(clickTimer);
                     clickTimer = null;
                     reproducirHimno(h, true);
-                } else {
-                    clickTimer = setTimeout(() => {
-                        clickTimer = null;
-                        if (hymnRowPlaybackActive && isCurrentlyPlaying) {
-                            return;
-                        }
-                        currentIndex = h.index;
-                        currentHimno = h;
-                        hymnRowPlaybackActive = false;
-                        actualizarPortadaSoloAudio();
-                        document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(h);
-                        renderList(getFilteredList());
-                    }, 220);
+                    return;
                 }
+
+                if (!(hymnRowPlaybackActive && isCurrentlyPlaying)) {
+                    currentIndex = h.index;
+                    currentHimno = h;
+                    hymnRowPlaybackActive = false;
+                    actualizarPortadaSoloAudio();
+                    document.getElementById('playerCurrentTitle').innerText = formatearTituloHimnoHeader(h);
+                    document.querySelectorAll('#playlist .playlist-item.selected').forEach(el => el.classList.remove('selected'));
+                    li.classList.add('selected');
+                }
+
+                clickTimer = setTimeout(() => {
+                    clickTimer = null;
+                }, 220);
             };
 
             fragment.appendChild(li);
