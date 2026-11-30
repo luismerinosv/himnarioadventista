@@ -7357,6 +7357,20 @@
         }
 
         const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
+        if (document.hidden && !ocultarVideoLocal) {
+            if (activeVid) {
+                activeVid.pause();
+                activeVid.removeAttribute('src');
+                activeVid.dataset.loadedUrl = '';
+                try { activeVid.load(); } catch (e) {}
+            }
+            if (inactiveVid) {
+                inactiveVid.pause();
+                inactiveVid.removeAttribute('src');
+                inactiveVid.dataset.loadedUrl = '';
+                try { inactiveVid.load(); } catch (e) {}
+            }
+        }
         if (!document.hidden && !ocultarVideoLocal) {
             configurarVideoSilencioso(inactiveVid);
             inactiveVid.dataset.loadedUrl = resolvedTargetUrl;
@@ -8681,7 +8695,9 @@
             }
 
             const activeVid = getActiveVideo();
-            if (activeVid && !document.hidden && activeVid.readyState >= 2 && performance.now() > videoSyncCooldownUntil) {
+            if (activeVid && !document.hidden && currentActivePlayUrl && activeVid.dataset.loadedUrl !== currentActivePlayUrl && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta || proyeccionOcultaTemporalmente)) {
+                reanudarVideoLocalSinReiniciarAudio();
+            } else if (activeVid && !document.hidden && activeVid.readyState >= 2 && performance.now() > videoSyncCooldownUntil) {
                 if (!isUserPaused && activeVid.paused) {
                     activeVid.play().catch(() => {});
                 }
@@ -8809,22 +8825,20 @@
                         masterAudio.play().catch(() => {});
                     }
                     if (activeVid && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta || proyeccionOcultaTemporalmente)) {
-                        if (!activeVid.src && currentActivePlayUrl) {
-                            configurarVideoSilencioso(activeVid);
-                            activeVid.dataset.loadedUrl = currentActivePlayUrl;
-                            activeVid.src = currentActivePlayUrl;
-                            activeVid.load();
-                        }
-                        if (!isNaN(masterAudio.currentTime)) {
-                            try { activeVid.currentTime = masterAudio.currentTime; } catch (e) {}
-                        }
-                        activeVid.playbackRate = currentSpeed;
-                        videoSyncCooldownUntil = performance.now() + 900;
-                        visibilityResumeTimer = setTimeout(() => {
-                            if (!document.hidden && !isUserPaused && activeVid) {
-                                activeVid.play().catch(() => {});
+                        if (currentActivePlayUrl && (!activeVid.src || activeVid.dataset.loadedUrl !== currentActivePlayUrl)) {
+                            reanudarVideoLocalSinReiniciarAudio();
+                        } else {
+                            if (!isNaN(masterAudio.currentTime)) {
+                                try { activeVid.currentTime = masterAudio.currentTime; } catch (e) {}
                             }
-                        }, 150);
+                            activeVid.playbackRate = currentSpeed;
+                            videoSyncCooldownUntil = performance.now() + 900;
+                            visibilityResumeTimer = setTimeout(() => {
+                                if (!document.hidden && !isUserPaused && activeVid) {
+                                    activeVid.play().catch(() => {});
+                                }
+                            }, 150);
+                        }
                     }
                 }
             }
