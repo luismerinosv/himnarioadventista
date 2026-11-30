@@ -5984,49 +5984,49 @@
             if (!doc) return Promise.resolve(false);
             if (doc.fullscreenElement || doc.webkitFullscreenElement) return Promise.resolve(true);
 
-            const stage = doc.getElementById('nativeProjectionStage');
             const root = doc.documentElement;
-            const elem = stage || root;
-            if (!elem) return Promise.resolve(false);
+            const stage = doc.getElementById('nativeProjectionStage');
+            const targetEl = root || stage;
+            if (!targetEl) return Promise.resolve(false);
 
-            const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
+            const req = targetEl.requestFullscreen || targetEl.webkitRequestFullscreen || targetEl.msRequestFullscreen;
             if (!req) return Promise.resolve(false);
 
-            // Chromium exige llamar requestFullscreen({ screen }) sin navigationUI ni propiedades extra
-            // y con el token de activación del usuario desde la ventana madre o la ventana destino.
-            const intentarConOpciones = (opts) => {
+            const ocultarAviso = () => {
+                const prompt = doc.getElementById('nativeFsPrompt');
+                if (prompt) prompt.style.display = 'none';
+            };
+
+            const intentar = (el, opts) => {
                 try {
-                    const res = opts ? req.call(elem, opts) : req.call(elem);
-                    if (res && typeof res.then === 'function') {
-                        return res.then(() => {
-                            const prompt = doc.getElementById('nativeFsPrompt');
-                            if (prompt) prompt.style.display = 'none';
+                    const r = opts ? el.requestFullscreen(opts) : (el.requestFullscreen ? el.requestFullscreen() : req.call(el));
+                    if (r && typeof r.then === 'function') {
+                        return r.then(() => {
+                            ocultarAviso();
                             return true;
                         });
                     }
-                    return Promise.resolve(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+                    const ok = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+                    if (ok) ocultarAviso();
+                    return Promise.resolve(ok);
                 } catch (err) {
                     return Promise.reject(err);
                 }
             };
 
+            // Con el permiso "Gestión de ventanas" (window-management) en Permitir,
+            // documentElement.requestFullscreen({ screen: screenObj }) coloca la ventana
+            // en pantalla completa directamente en el monitor destino sin barra superior.
             if (screenObj && typeof screenObj === 'object') {
-                return intentarConOpciones({ screen: screenObj })
-                    .catch(() => {
-                        try {
-                            const r = root.requestFullscreen({ screen: screenObj });
-                            return r && typeof r.then === 'function' ? r.then(() => true) : Promise.resolve(false);
-                        } catch (e) {
-                            return Promise.reject(e);
-                        }
-                    })
-                    .catch(() => intentarConOpciones({ navigationUI: 'hide' }))
-                    .catch(() => intentarConOpciones(null))
+                return intentar(root, { screen: screenObj })
+                    .catch(() => stage ? intentar(stage, { screen: screenObj }) : Promise.reject())
+                    .catch(() => intentar(root, null))
+                    .catch(() => stage ? intentar(stage, null) : Promise.reject())
                     .catch(() => false);
             }
 
-            return intentarConOpciones({ navigationUI: 'hide' })
-                .catch(() => intentarConOpciones(null))
+            return intentar(root, null)
+                .catch(() => stage ? intentar(stage, null) : Promise.reject())
                 .catch(() => false);
         } catch (e) {
             return Promise.resolve(false);
@@ -6141,8 +6141,9 @@
         }
 
         const winName = `HimnarioProyector_${screenIdx}`;
-        // Abrir como ventana emergente limpia en las coordenadas exactas del monitor destino
-        const popupFeatures = `popup=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,status=no,scrollbars=no,resizable=yes`;
+        // Con el permiso "Gestión de ventanas" en Permitir, popup=yes + left/top/width/height + fullscreen
+        // permite abrir la ventana limpia sin barra de direcciones directamente en el monitor destino.
+        const popupFeatures = `popup=yes,left=${left},top=${top},width=${width},height=${height},fullscreen=yes,menubar=no,toolbar=no,location=no,status=no,scrollbars=no,resizable=yes`;
 
         let win = projectionWindowsMap.get(screenIdx);
         if (!win || win.closed) {
@@ -6175,24 +6176,15 @@
                 win.resizeTo(width, height);
             } catch (e) {}
 
-            // En Chromium, requestFullscreen({ screen: rawScreen }) coloca la ventana directamente en pantalla completa
-            // en el monitor externo especificado sin barra superior blanca ni bordes de ventana.
+            // Llamada inmediata dentro del gesto de clic del usuario usando Gestión de ventanas + screenObj
             solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk) => {
                 if (!fsOk && win && !win.closed) {
                     try {
                         win.moveTo(left, top);
                         win.resizeTo(width, height);
                     } catch (e) {}
-                    setTimeout(() => {
-                        if (win && !win.closed && !win.document.fullscreenElement) {
-                            solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk2) => {
-                                if (!fsOk2 && win && !win.closed) {
-                                    const p = win.document.getElementById('nativeFsPrompt');
-                                    if (p) p.style.display = 'block';
-                                }
-                            });
-                        }
-                    }, 80);
+                    const p = win.document.getElementById('nativeFsPrompt');
+                    if (p) p.style.display = 'block';
                 }
             });
 
