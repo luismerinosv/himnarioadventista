@@ -115,15 +115,7 @@
             color: #140d06;
             border-color: #f5c16c;
         }
-		#btnOcultarProyeccionExterna {
-		    display: none;
-		}
-		
-		@media (min-width: 901px) and (pointer: fine) {
-		    #btnOcultarProyeccionExterna.visible-desktop {
-		        display: inline-flex;
-		    }
-		}
+
         #ptrIndicator svg {
             width: 16px;
             height: 16px;
@@ -2621,17 +2613,17 @@
             </div>
         </div>
 
-		<!-- PANEL DE CONTROLES DEL REPRODUCTOR -->
+        <!-- PANEL DE CONTROLES DEL REPRODUCTOR -->
         <div id="playerControls">
             <div class="controls-header">
                 <span id="playerCurrentTitle" style="font-weight: 600; color: var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Seleccione un himno para comenzar</span>
                 <div class="header-badges-right">
                     <span id="localPlaybackBadge" class="local-play-badge" title="Reproduciendo desde el almacenamiento local">Local</span>
-                    <button type="button" id="btnOcultarProyeccionExterna" class="btn-solo-audio" onclick="toggleOcultarProyeccionExterna()" title="Minimizar/ocultar la proyección en pantalla externa sin desconectar">Ocultar proyección</button>
                     <button type="button" id="btnSoloAudio" class="btn-solo-audio" onclick="toggleSoloAudio()" title="Ocultar video y mostrar solo la portada del himno">Solo audio</button>
                     <span id="projectionStatusBadge" class="status-pill">Pantalla única</span>
                 </div>
             </div>
+
             <div class="timeline-container">
                 <span id="timeCurrent" class="time-text">00:00</span>
                 <input type="range" id="progressSlider" class="progress-slider" value="0" min="0" max="100" step="0.1" onmousedown="isSeeking=true" onmouseup="isSeeking=false" ontouchstart="isSeeking=true" ontouchend="isSeeking=false" oninput="userSeek(this.value)" onchange="isSeeking=false">
@@ -8067,42 +8059,6 @@
             reanudarVideoLocalSinReiniciarAudio();
         }
     }
-
-    // === PEGA AQUÍ LAS DOS FUNCIONES NUEVAS ===
-    function actualizarVisibilidadBotonOcultarProyeccion() {
-        const btn = document.getElementById('btnOcultarProyeccionExterna');
-        if (!btn) return;
-        const esElectron = Boolean(window.electronProjector);
-        const chk = document.getElementById('secondaryScreenCheckbox');
-        const hayProyeccionExterna = Boolean(esElectron && chk && chk.checked && !proyeccionComoPantallaCompleta && projectionWindowsMap.size > 0);
-
-        btn.style.display = hayProyeccionExterna ? 'inline-flex' : 'none';
-        if (!hayProyeccionExterna) {
-            proyeccionOcultaTemporalmente = false;
-            btn.classList.remove('active');
-            btn.textContent = 'Ocultar proyección';
-        }
-    }
-
-    function toggleOcultarProyeccionExterna() {
-        if (!window.electronProjector || projectionWindowsMap.size === 0) return;
-        proyeccionOcultaTemporalmente = !proyeccionOcultaTemporalmente;
-
-        const btn = document.getElementById('btnOcultarProyeccionExterna');
-        if (btn) {
-            btn.classList.toggle('active', proyeccionOcultaTemporalmente);
-            btn.textContent = proyeccionOcultaTemporalmente ? 'Mostrar proyección' : 'Ocultar proyección';
-        }
-
-        if (typeof window.electronProjector.toggleVisibility === 'function') {
-            window.electronProjector.toggleVisibility(proyeccionOcultaTemporalmente);
-        }
-
-        if (!proyeccionOcultaTemporalmente && currentHimno && typeof enviarEstadoAlProyector === 'function') {
-            enviarEstadoAlProyector(isCurrentlyPlaying);
-        }
-    }
-    // ==========================================
 
     function sincronizarCuerpoSoloAudio() {
         const ocultarVideo = debeOcultarVideoEnPrincipal();
