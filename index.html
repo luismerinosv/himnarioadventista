@@ -6012,6 +6012,14 @@
 
             if (screenObj && typeof screenObj === 'object') {
                 return intentarConOpciones({ screen: screenObj })
+                    .catch(() => {
+                        try {
+                            const r = root.requestFullscreen({ screen: screenObj });
+                            return r && typeof r.then === 'function' ? r.then(() => true) : Promise.resolve(false);
+                        } catch (e) {
+                            return Promise.reject(e);
+                        }
+                    })
                     .catch(() => intentarConOpciones({ navigationUI: 'hide' }))
                     .catch(() => intentarConOpciones(null))
                     .catch(() => false);
@@ -6120,14 +6128,11 @@
         }
 
         const winName = `HimnarioProyector_${screenIdx}`;
-        // Incluir fullscreen=yes junto a las coordenadas exactas del monitor destino para maximizar sin bordes
-        const popupFeatures = `popup=yes,fullscreen=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,directories=no,status=no,scrollbars=no,resizable=yes`;
+        // Abrir como ventana emergente limpia en las coordenadas exactas del monitor destino
+        const popupFeatures = `popup=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,status=no,scrollbars=no,resizable=yes`;
 
         let win = projectionWindowsMap.get(screenIdx);
         if (!win || win.closed) {
-            // 1. Abrir ventana vacia (about:blank) del mismo origen de forma sincrona.
-            // Esto permite llamar a requestFullscreen({ screen }) EN EL MISMO INSTANTE DEL CLIC
-            // antes de que la pagina cargue y sin que el navegador aborte el fullscreen al navegar.
             win = window.open('', winName, popupFeatures);
             if (!win) {
                 mostrarToast("Permite las ventanas emergentes para proyectar en la pantalla externa.");
@@ -6135,15 +6140,14 @@
             }
             projectionWindowsMap.set(screenIdx, win);
 
-            // 2. Inyectar el escenario oscuro sin resetear con doc.open() para conservar el contexto del gesture
             try {
                 const doc = win.document;
                 doc.title = 'Proyector - Himnario Adventista';
                 doc.documentElement.style.cssText = 'margin:0;padding:0;width:100vw;height:100vh;background:#000;overflow:hidden;';
-                doc.body.style.cssText = 'margin:0;padding:0;width:100vw;height:100vh;background:#000;overflow:hidden;cursor:none;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+                doc.body.style.cssText = 'margin:0;padding:0;width:100vw;height:100vh;background:#000;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
                 doc.body.innerHTML = `
 <div id="nativeProjectionStage" style="position:fixed;inset:0;width:100vw;height:100vh;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;">
-  <div id="nativeFsPrompt" style="display:none;position:fixed;top:20px;left:50%;transform:translateX(-50%);background:rgba(20,14,9,0.92);color:#f4ece1;border:1px solid rgba(198,128,50,0.65);padding:10px 22px;border-radius:999px;font-size:0.95rem;font-weight:600;cursor:pointer;z-index:1000001;box-shadow:0 4px 18px rgba(0,0,0,0.7);white-space:nowrap;">Haz clic aquí o presiona F11 para Pantalla Completa</div>
+  <div id="nativeFsPrompt" style="display:none;position:fixed;top:16px;left:50%;transform:translateX(-50%);background:rgba(20,14,9,0.94);color:#f4ece1;border:1px solid rgba(198,128,50,0.75);padding:9px 20px;border-radius:999px;font-size:0.9rem;font-weight:600;cursor:pointer;z-index:1000001;box-shadow:0 4px 18px rgba(0,0,0,0.75);white-space:nowrap;">Haz clic aquí o presiona F11 para Pantalla Completa</div>
   <div id="nativeProjPoster" style="position:absolute;inset:0;background:radial-gradient(circle at 50% 42%, #4e2d12 0%, #261508 65%, #120903 100%);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;z-index:10;padding:20px;">
     <img src="${GITHUB_PAGES_BASE}/logo-adventista.webp" alt="Logo Adventista" style="max-width:190px; max-height:190px; margin-bottom:18px; object-fit:contain; filter:drop-shadow(0 8px 24px rgba(0,0,0,0.65));">
     <div style="font-size:clamp(1.3rem, 3.8vw, 3.2rem); font-weight:700; letter-spacing:3px; color:#f4ece1; text-shadow:0 3px 16px rgba(0,0,0,0.7); white-space:nowrap;">HIMNARIO ADVENTISTA</div>
@@ -6153,24 +6157,32 @@
 </div>`;
             } catch (e) {}
 
-            // 3. Posicionar en monitor destino y forzar pantalla completa inmediatamente
             try {
                 win.moveTo(left, top);
                 win.resizeTo(width, height);
             } catch (e) {}
 
+            // En Chromium, requestFullscreen({ screen: rawScreen }) coloca la ventana directamente en pantalla completa
+            // en el monitor externo especificado sin barra superior blanca ni bordes de ventana.
             solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk) => {
                 if (!fsOk && win && !win.closed) {
                     try {
                         win.moveTo(left, top);
                         win.resizeTo(width, height);
                     } catch (e) {}
-                    const p = win.document.getElementById('nativeFsPrompt');
-                    if (p) p.style.display = 'block';
+                    setTimeout(() => {
+                        if (win && !win.closed && !win.document.fullscreenElement) {
+                            solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk2) => {
+                                if (!fsOk2 && win && !win.closed) {
+                                    const p = win.document.getElementById('nativeFsPrompt');
+                                    if (p) p.style.display = 'block';
+                                }
+                            });
+                        }
+                    }, 80);
                 }
             });
 
-            // 4. Conectar receptor directo y BroadcastChannel sin recargar URL
             inicializarReceptorEnVentanaPopup(win, rawScreen);
         } else {
             try {
@@ -6226,14 +6238,13 @@
 
             if (data.type === 'LOAD_AND_PLAY') {
                 const reqId = ++videoLoadRequestId;
-                if (!doc.fullscreenElement) activarFsPopup();
                 if (poster) poster.style.display = 'none';
                 const nextV = (activeV === v1) ? v2 : v1;
                 nextV.playbackRate = data.playbackRate || 1.0;
 
                 const iniciarReproduccionEnVideo = () => {
                     if (reqId !== videoLoadRequestId) return;
-                    nextV.currentTime = data.currentTime || 0;
+                    try { nextV.currentTime = data.currentTime || 0; } catch (e) {}
                     activeV.style.opacity = '0';
                     activeV.style.zIndex = '1';
                     activeV.pause();
@@ -6249,14 +6260,23 @@
                     }
                 };
 
-                if (currentUrl !== data.videoUrl) {
+                if (currentUrl !== data.videoUrl || nextV.readyState < 2) {
                     currentUrl = data.videoUrl;
+                    nextV.onloadeddata = null;
+                    nextV.oncanplay = null;
+                    nextV.onerror = null;
                     nextV.src = data.videoUrl;
                     nextV.load();
-                    nextV.onloadeddata = () => {
+                    const onListo = () => {
                         nextV.onloadeddata = null;
+                        nextV.oncanplay = null;
                         iniciarReproduccionEnVideo();
                     };
+                    nextV.onloadeddata = onListo;
+                    nextV.oncanplay = onListo;
+                    if (nextV.readyState >= 2) {
+                        onListo();
+                    }
                 } else {
                     if (Math.abs(activeV.currentTime - (data.currentTime || 0)) > 0.35) {
                         activeV.currentTime = data.currentTime || 0;
@@ -7655,28 +7675,36 @@
         const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
         if (ocultarVideoLocal || document.hidden) return;
 
-        const url = currentActivePlayUrl;
+        document.body.classList.remove('solo-audio-mode', 'projecting-external');
+        document.getElementById('posterOverlay').style.display = 'none';
+        const coverBox = document.getElementById('soloAudioCoverBox');
+        if (coverBox) coverBox.style.display = 'none';
+
+        const url = currentActivePlayUrl || getHymnVideoUrl(currentHimno, document.getElementById('instrumentalCheckbox').checked);
         if (!url) return;
 
-        const activeVid = getActiveVideo();
-        const inactiveVid = getInactiveVideo();
-        if (!activeVid) return;
+        const v1 = document.getElementById('myMedia1');
+        const v2 = document.getElementById('myMedia2');
+        const activeVid = getActiveVideo() || v1;
+        const inactiveVid = (activeVid === v1) ? v2 : v1;
 
-        document.getElementById('posterOverlay').style.display = 'none';
+        const sincronizarYMostrar = (vid) => {
+            if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
+            const otherVid = (vid === v1) ? v2 : v1;
+            if (otherVid) {
+                otherVid.classList.remove('active');
+                otherVid.pause();
+            }
+            vid.classList.add('active');
+            vid.style.display = '';
+            vid.style.opacity = '';
+            vid.style.visibility = '';
 
-        const sincronizarYMostrar = (vid, hacerVisibleDespues = false) => {
             const targetTime = (!useVideoAudioFallback && !isNaN(masterAudio.currentTime)) ? masterAudio.currentTime : 0;
             vid.playbackRate = currentSpeed;
 
-            const revelarYReproducir = () => {
+            const dispararPlay = () => {
                 if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
-                if (hacerVisibleDespues) {
-                    if (vid !== activeVid) {
-                        activeVid.classList.remove('active');
-                        activeVid.pause();
-                    }
-                    vid.classList.add('active');
-                }
                 videoSyncCooldownUntil = performance.now() + 900;
                 if (isCurrentlyPlaying && !document.hidden) {
                     vid.play().catch(() => {});
@@ -7691,7 +7719,7 @@
                     if (done) return;
                     done = true;
                     vid.removeEventListener('seeked', finishSeek);
-                    revelarYReproducir();
+                    dispararPlay();
                 };
                 vid.addEventListener('seeked', finishSeek, { once: true });
                 try {
@@ -7702,19 +7730,25 @@
                 }
                 setTimeout(finishSeek, 180);
             } else {
-                revelarYReproducir();
+                dispararPlay();
             }
         };
 
-        if (activeVid.dataset.loadedUrl === url && activeVid.readyState >= 2) {
-            if (inactiveVid) inactiveVid.classList.remove('active');
-            sincronizarYMostrar(activeVid, true);
+        if (activeVid && activeVid.dataset.loadedUrl === url && activeVid.readyState >= 2) {
+            sincronizarYMostrar(activeVid);
             return;
         }
 
-        const targetVid = inactiveVid || activeVid;
+        const targetVid = activeVid || inactiveVid;
         configurarVideoSilencioso(targetVid);
-        targetVid.classList.remove('active');
+        targetVid.onloadeddata = null;
+        targetVid.oncanplay = null;
+        targetVid.onerror = null;
+        targetVid.classList.add('active');
+        if (inactiveVid && inactiveVid !== targetVid) {
+            inactiveVid.classList.remove('active');
+            inactiveVid.pause();
+        }
         targetVid.dataset.loadedUrl = url;
         targetVid.src = url;
         targetVid.playbackRate = currentSpeed;
@@ -7724,12 +7758,14 @@
             targetVid.onloadeddata = null;
             targetVid.oncanplay = null;
             targetVid.onerror = null;
-            if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
-            sincronizarYMostrar(targetVid, true);
+            sincronizarYMostrar(targetVid);
         };
 
         targetVid.onloadeddata = onReady;
         targetVid.oncanplay = onReady;
+        if (targetVid.readyState >= 2) {
+            onReady();
+        }
     }
 
     function toggleSoloAudio() {
@@ -7761,10 +7797,6 @@
                 const v = document.getElementById(id);
                 if (v) {
                     v.pause();
-                    v.classList.remove('active');
-                    v.removeAttribute('src');
-                    v.dataset.loadedUrl = '';
-                    try { v.load(); } catch (e) {}
                 }
             });
             if (tieneHimno) {
