@@ -5973,22 +5973,15 @@
 
             const stage = doc.getElementById('nativeProjectionStage');
             const root = doc.documentElement;
-            const elem = root || stage;
+            const elem = stage || root;
             if (!elem) return Promise.resolve(false);
 
             const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
             if (!req) return Promise.resolve(false);
 
-            // IMPORTANTE: Llamar a requestFullscreen de forma SINCRONA sin await intermedio
-            // para no consumir ni expirar la activacion transitoria del usuario (user gesture).
-            const opciones = [];
-            if (screenObj && typeof screenObj === 'object') {
-                opciones.push({ screen: screenObj, navigationUI: 'hide' });
-            }
-            opciones.push({ navigationUI: 'hide' });
-            opciones.push(null);
-
-            for (const opts of opciones) {
+            // Chromium exige llamar requestFullscreen({ screen }) sin navigationUI ni propiedades extra
+            // y con el token de activación del usuario desde la ventana madre o la ventana destino.
+            const intentarConOpciones = (opts) => {
                 try {
                     const res = opts ? req.call(elem, opts) : req.call(elem);
                     if (res && typeof res.then === 'function') {
@@ -5996,27 +5989,24 @@
                             const prompt = doc.getElementById('nativeFsPrompt');
                             if (prompt) prompt.style.display = 'none';
                             return true;
-                        }).catch(() => {
-                            // Fallback sincrono si la promesa con { screen } fue rechazada
-                            try {
-                                const res2 = req.call(elem);
-                                if (res2 && typeof res2.then === 'function') {
-                                    return res2.then(() => {
-                                        const prompt = doc.getElementById('nativeFsPrompt');
-                                        if (prompt) prompt.style.display = 'none';
-                                        return true;
-                                    }).catch(() => false);
-                                }
-                            } catch (e2) {}
-                            return false;
                         });
                     }
                     return Promise.resolve(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
                 } catch (err) {
-                    // Continuar con la siguiente opcion de forma sincrona
+                    return Promise.reject(err);
                 }
+            };
+
+            if (screenObj && typeof screenObj === 'object') {
+                return intentarConOpciones({ screen: screenObj })
+                    .catch(() => intentarConOpciones({ navigationUI: 'hide' }))
+                    .catch(() => intentarConOpciones(null))
+                    .catch(() => false);
             }
-            return Promise.resolve(false);
+
+            return intentarConOpciones({ navigationUI: 'hide' })
+                .catch(() => intentarConOpciones(null))
+                .catch(() => false);
         } catch (e) {
             return Promise.resolve(false);
         }
@@ -6098,47 +6088,31 @@
             }
             projectionWindowsMap.set(screenIdx, win);
 
-            try {
-                win.moveTo(left, top);
-                win.resizeTo(width, height);
-                win.focus();
-            } catch (e) {}
-
-            // 2. Inyectar inmediatamente el escenario oscuro en el documento sincrono
+            // 2. Inyectar el escenario oscuro sin resetear con doc.open() para conservar el contexto del gesture
             try {
                 const doc = win.document;
-                doc.open();
-                doc.write(`<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="UTF-8">
-<title>Proyector - Himnario Adventista</title>
-<style>
-  html, body { margin:0; padding:0; width:100vw; height:100vh; background:#000; overflow:hidden; cursor:none; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
-  #nativeProjectionStage { position:fixed; inset:0; width:100vw; height:100vh; background:#000; display:flex; align-items:center; justify-content:center; overflow:hidden; }
-  #nativeProjPoster { position:absolute; inset:0; background:radial-gradient(circle at 50% 42%, #4e2d12 0%, #261508 65%, #120903 100%); display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; z-index:10; padding:20px; }
-  #nativeFsPrompt { display:none; position:fixed; top:20px; left:50%; transform:translateX(-50%); background:rgba(20,14,9,0.92); color:#f4ece1; border:1px solid rgba(198,128,50,0.65); padding:10px 22px; border-radius:999px; font-size:0.95rem; font-weight:600; cursor:pointer; z-index:1000001; box-shadow:0 4px 18px rgba(0,0,0,0.7); white-space:nowrap; }
-  video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; opacity:0; transition:opacity 0.22s ease-in-out; z-index:1; }
-</style>
-</head>
-<body>
-<div id="nativeProjectionStage">
-  <div id="nativeFsPrompt">Haz clic aquí o presiona F11 para Pantalla Completa</div>
-  <div id="nativeProjPoster">
+                doc.title = 'Proyector - Himnario Adventista';
+                doc.documentElement.style.cssText = 'margin:0;padding:0;width:100vw;height:100vh;background:#000;overflow:hidden;';
+                doc.body.style.cssText = 'margin:0;padding:0;width:100vw;height:100vh;background:#000;overflow:hidden;cursor:none;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+                doc.body.innerHTML = `
+<div id="nativeProjectionStage" style="position:fixed;inset:0;width:100vw;height:100vh;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+  <div id="nativeFsPrompt" style="display:none;position:fixed;top:20px;left:50%;transform:translateX(-50%);background:rgba(20,14,9,0.92);color:#f4ece1;border:1px solid rgba(198,128,50,0.65);padding:10px 22px;border-radius:999px;font-size:0.95rem;font-weight:600;cursor:pointer;z-index:1000001;box-shadow:0 4px 18px rgba(0,0,0,0.7);white-space:nowrap;">Haz clic aquí o presiona F11 para Pantalla Completa</div>
+  <div id="nativeProjPoster" style="position:absolute;inset:0;background:radial-gradient(circle at 50% 42%, #4e2d12 0%, #261508 65%, #120903 100%);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;z-index:10;padding:20px;">
     <img src="${GITHUB_PAGES_BASE}/logo-adventista.webp" alt="Logo Adventista" style="max-width:190px; max-height:190px; margin-bottom:18px; object-fit:contain; filter:drop-shadow(0 8px 24px rgba(0,0,0,0.65));">
     <div style="font-size:clamp(1.3rem, 3.8vw, 3.2rem); font-weight:700; letter-spacing:3px; color:#f4ece1; text-shadow:0 3px 16px rgba(0,0,0,0.7); white-space:nowrap;">HIMNARIO ADVENTISTA</div>
   </div>
-  <video id="nativeProjVideo1" muted preload="auto" playsinline></video>
-  <video id="nativeProjVideo2" muted preload="auto" playsinline></video>
-</div>
-</body>
-</html>`);
-                doc.close();
+  <video id="nativeProjVideo1" muted preload="auto" playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity 0.22s ease-in-out;z-index:1;"></video>
+  <video id="nativeProjVideo2" muted preload="auto" playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;opacity:0;transition:opacity 0.22s ease-in-out;z-index:1;"></video>
+</div>`;
             } catch (e) {}
 
-            // 3. Solicitar pantalla completa en el monitor destino DENTRO DEL MISMO TURNO SINCRONO DEL CLIC
+            // 3. Solicitar pantalla completa en el monitor destino ANTES de win.focus() (win.focus() quita la activacion transitoria)
             solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk) => {
                 if (!fsOk && win && !win.closed) {
+                    try {
+                        win.moveTo(left, top);
+                        win.resizeTo(width, height);
+                    } catch (e) {}
                     const p = win.document.getElementById('nativeFsPrompt');
                     if (p) p.style.display = 'block';
                 }
