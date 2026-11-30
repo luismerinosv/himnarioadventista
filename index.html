@@ -2694,7 +2694,7 @@
                 </select>
 
                 <button type="button" id="multiScreenBtn" class="btn-mini-pl" onclick="togglePanelMultiPantalla()" title="Elegir varias pantallas a la vez">+ Pantallas</button>
-                <button type="button" id="screenPermBtn" class="btn-mini-pl" onclick="solicitarPermisoPantallasManual()" title="Solicitar permiso al navegador para abrir ventanas en pantalla completa en segunda o más pantallas">Permiso Pantallas</button>
+                <button type="button" id="screenPermBtn" class="btn-mini-pl" onclick="alternarPantallaCompletaVentanaProyector()" title="Activar o salir de pantalla completa en la ventana de proyección abierta">Full Ventana</button>
 
                 <div id="multiScreenPopover" style="display:none; position:fixed; z-index:99990; background:#1e150e; border:1px solid rgba(224,185,130,0.35); border-radius:10px; padding:10px 12px; box-shadow:0 12px 30px rgba(0,0,0,0.85); min-width:250px;">
                     <div style="font-size:0.76rem; font-weight:700; color:#e3a352; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
@@ -6036,71 +6036,84 @@
     function actualizarEstadoBotonPermisoPantallas(concedido) {
         const btn = document.getElementById('screenPermBtn');
         if (!btn) return;
-        if (concedido) {
-            btn.textContent = 'Pantallas OK';
+        let algunaEnFull = false;
+        projectionWindowsMap.forEach((win) => {
+            if (win && !win.closed && !win.isExtensionManaged) {
+                try {
+                    const doc = win.document;
+                    if (doc && (doc.fullscreenElement || doc.webkitFullscreenElement)) {
+                        algunaEnFull = true;
+                    }
+                } catch (e) {}
+            }
+        });
+        if (algunaEnFull) {
+            btn.textContent = 'Salir Full Vent.';
             btn.classList.add('active');
-            btn.title = 'Permiso concedido y pantallas listas en modo completo';
+            btn.title = 'Salir de pantalla completa en la ventana proyectada';
         } else {
-            btn.textContent = 'Permiso Pantallas';
+            btn.textContent = 'Full Ventana';
             btn.classList.remove('active');
-            btn.title = 'Solicitar permiso al navegador para abrir ventanas en pantalla completa en segunda o más pantallas';
+            btn.title = 'Poner la ventana de proyección abierta en pantalla completa';
         }
     }
 
-    async function solicitarPermisoPantallasManual() {
-        if (!('getScreenDetails' in window)) {
-            mostrarToast("Tu navegador no soporta la API de múltiples pantallas. Usa Chrome o Edge en PC.");
+    async function alternarPantallaCompletaVentanaProyector() {
+        const ventanasAbiertas = [];
+        projectionWindowsMap.forEach((win, idx) => {
+            if (win && !win.closed && !win.isExtensionManaged) {
+                ventanasAbiertas.push({ win, idx });
+            }
+        });
+
+        if (ventanasAbiertas.length === 0) {
+            mostrarToast("Primero activa 'Proyectar en' para abrir la ventana de proyección.");
             return;
         }
-        try {
-            const ok = await solicitarDetallesPantallasSilencioso();
-            if (ok) {
-                actualizarEstadoBotonPermisoPantallas(true);
-                const cant = displaysList.length;
-                mostrarToast(`Permiso concedido: ${cant} ${cant === 1 ? 'pantalla detectada' : 'pantallas detectadas'}.`);
 
-                // Forzar pantalla completa en las pantallas externas usando el mismo gesto del usuario
-                const indicesActivos = obtenerIndicesPantallasSeleccionadas();
-                const pantallasExternas = [];
-                indicesActivos.forEach(idx => {
-                    const sc = displaysList[idx];
-                    if (sc && !sc.isPrimary) pantallasExternas.push({ idx, sc });
-                });
-                if (pantallasExternas.length === 0) {
-                    displaysList.forEach((sc, idx) => {
-                        if (!sc.isPrimary) pantallasExternas.push({ idx, sc });
-                    });
+        let algunaEnFullscreen = false;
+        ventanasAbiertas.forEach(({ win }) => {
+            try {
+                const doc = win.document;
+                if (doc && (doc.fullscreenElement || doc.webkitFullscreenElement)) {
+                    algunaEnFullscreen = true;
                 }
+            } catch (e) {}
+        });
 
-                if (pantallasExternas.length > 0) {
-                    const chk = document.getElementById('secondaryScreenCheckbox');
-                    if (chk && !chk.checked) {
-                        chk.checked = true;
-                        if (pantallasExternas.length === 1) {
-                            const sel = document.getElementById('screenSelect');
-                            if (sel) sel.value = String(pantallasExternas[0].idx);
-                            selectedMultiScreenIndices.clear();
-                            selectedMultiScreenIndices.add(pantallasExternas[0].idx);
-                        }
-                        actualizarModoProyeccion();
-                    } else {
-                        pantallasExternas.forEach(({ idx, sc }) => {
-                            const existingWin = projectionWindowsMap.get(idx);
-                            if (existingWin && !existingWin.closed && !existingWin.isExtensionManaged) {
-                                solicitarPantallaCompletaEnVentana(existingWin, sc.rawScreen || null);
-                            } else {
-                                abrirVentanaProyectorEnMonitor(idx, sc);
-                            }
-                        });
+        if (algunaEnFullscreen) {
+            for (const { win } of ventanasAbiertas) {
+                try {
+                    const doc = win.document;
+                    if (doc && (doc.fullscreenElement || doc.webkitFullscreenElement)) {
+                        const exitReq = doc.exitFullscreen || doc.webkitExitFullscreen || doc.msExitFullscreen;
+                        if (exitReq) await exitReq.call(doc);
                     }
-                }
-            } else {
-                actualizarEstadoBotonPermisoPantallas(false);
-                mostrarToast("Permiso denegado. Activa 'Gestión de ventanas' en el icono junto a la URL.");
+                } catch (e) {}
             }
-        } catch (err) {
-            actualizarEstadoBotonPermisoPantallas(false);
-            mostrarToast("No se pudo obtener el permiso de ventanas en múltiples pantallas.");
+            actualizarEstadoBotonPermisoPantallas();
+            mostrarToast("Ventana restaurada (salió de pantalla completa).");
+            return;
+        }
+
+        if ('getScreenDetails' in window && rawScreenDetailsScreens.length === 0) {
+            try { await solicitarDetallesPantallasSilencioso(); } catch (e) {}
+        }
+
+        let activadas = 0;
+        for (const { win, idx } of ventanasAbiertas) {
+            const targetScreen = displaysList[idx] || null;
+            const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
+            try { win.focus(); } catch (e) {}
+            const ok = await solicitarPantallaCompletaEnVentana(win, rawScreen);
+            if (ok) activadas++;
+        }
+
+        actualizarEstadoBotonPermisoPantallas();
+        if (activadas > 0) {
+            mostrarToast("Pantalla completa activada en la ventana proyectada.");
+        } else {
+            mostrarToast("No se pudo activar automáticamente; haz clic dentro de la ventana proyectada.");
         }
     }
 
@@ -6225,6 +6238,7 @@
             if (fsPrompt) {
                 fsPrompt.style.display = doc.fullscreenElement ? 'none' : 'block';
             }
+            actualizarEstadoBotonPermisoPantallas();
         });
         win.addEventListener('keydown', (e) => {
             if (e.key === 'F11') {
@@ -6341,6 +6355,7 @@
 
         win.addEventListener('beforeunload', () => {
             try { popupChannel.close(); } catch (e) {}
+            setTimeout(() => actualizarEstadoBotonPermisoPantallas(), 50);
         });
 
         if (currentHimno) {
