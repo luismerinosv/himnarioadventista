@@ -2272,6 +2272,7 @@
         #hymn-player-wrapper:fullscreen #installAppBtn,
         #hymn-player-wrapper:fullscreen #downloadWinBtn,
         #hymn-player-wrapper:fullscreen #saveMp4Btn,
+		#hymn-player-wrapper:fullscreen #refreshAppBtn,
         #hymn-player-wrapper:fullscreen #helpBtn {
             display: none !important;
         }
@@ -2670,7 +2671,6 @@
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     <span>Actualizar</span>
                 </button>
-                <button class="btn-ctrl" id="helpBtn" onclick="abrirModalAyuda()" title="Características y guía de uso" aria-label="Características y guía de uso">?</button>
                 <button class="btn-ctrl" id="helpBtn" onclick="abrirModalAyuda()" title="Características y guía de uso" aria-label="Características y guía de uso">?</button>
                 <span class="esc-notice">(Presiona ESC para salir)</span>
 				
@@ -7387,7 +7387,7 @@
             masterAudio.load();
         }
 
-        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
+        const ocultarVideoLocal = debeOcultarVideoEnPrincipal();
         if (document.hidden && !ocultarVideoLocal) {
             if (activeVid) {
                 activeVid.pause();
@@ -7936,13 +7936,13 @@
         ul.scrollTop = 0;
     }
 
-    /* --- MODO SOLO AUDIO (PORTADA DEL HIMNO) --- */
+   /* --- MODO SOLO AUDIO (PORTADA DEL HIMNO) --- */
     let soloAudioActivo = false;
     let soloAudioCoverRequestId = 0;
 
     function reanudarVideoLocalSinReiniciarAudio() {
         if (!currentHimno) return;
-        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
+        const ocultarVideoLocal = debeOcultarVideoEnPrincipal();
         if (ocultarVideoLocal || document.hidden) return;
 
         document.body.classList.remove('solo-audio-mode', 'projecting-external');
@@ -7959,7 +7959,7 @@
         const inactiveVid = (activeVid === v1) ? v2 : v1;
 
         const sincronizarYMostrar = (vid) => {
-            if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
+            if (debeOcultarVideoEnPrincipal()) return;
             const otherVid = (vid === v1) ? v2 : v1;
             if (otherVid) {
                 otherVid.classList.remove('active');
@@ -7970,11 +7970,11 @@
             vid.style.opacity = '';
             vid.style.visibility = '';
 
-            const targetTime = (!useVideoAudioFallback && !isNaN(masterAudio.currentTime)) ? masterAudio.currentTime : 0;
+           const targetTime = (!useVideoAudioFallback && !isNaN(masterAudio.currentTime)) ? masterAudio.currentTime : 0;
             vid.playbackRate = currentSpeed;
 
             const dispararPlay = () => {
-                if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
+                if (debeOcultarVideoEnPrincipal()) return;
                 videoSyncCooldownUntil = performance.now() + 900;
                 if (isCurrentlyPlaying && !document.hidden) {
                     vid.play().catch(() => {});
@@ -7982,7 +7982,6 @@
                     vid.pause();
                 }
             };
-
             if (targetTime > 0.05 && Math.abs(vid.currentTime - targetTime) > 0.08) {
                 let done = false;
                 const finishSeek = () => {
@@ -8038,7 +8037,7 @@
         }
     }
 
-    function toggleSoloAudio() {
+	function toggleSoloAudio() {
         soloAudioActivo = !soloAudioActivo;
         const btn = document.getElementById('btnSoloAudio');
         if (btn) btn.classList.toggle('active', soloAudioActivo);
@@ -8056,14 +8055,14 @@
 
         actualizarPortadaSoloAudio();
 
-        if (!soloAudioActivo && currentHimno && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta || proyeccionOcultaTemporalmente)) {
+        if (!soloAudioActivo && currentHimno && !debeOcultarVideoEnPrincipal()) {
             reanudarVideoLocalSinReiniciarAudio();
         }
     }
 
     function sincronizarCuerpoSoloAudio() {
-        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta;
-        const ocultarVideo = soloAudioActivo || hayProyectorExterno;
+        const ocultarVideo = debeOcultarVideoEnPrincipal();
+        const hayProyectorExterno = ocultarVideo && !soloAudioActivo;
         const tieneHimno = Boolean(currentHimno);
 
         document.body.classList.toggle('solo-audio-mode', soloAudioActivo);
@@ -8102,9 +8101,7 @@
         coverImg.removeAttribute('src');
 
         if (!currentHimno) return;
-
-        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta;
-        if (!soloAudioActivo && !hayProyectorExterno) return;
+        if (!debeOcultarVideoEnPrincipal()) return;
 
         const reqId = ++soloAudioCoverRequestId;
         const url = `${GITHUB_PAGES_BASE}/portadas/${currentHimno.num}.jpg`;
@@ -8116,7 +8113,7 @@
         };
         tester.src = url;
     }
-
+	
     /* --- FILTRADO DE LISTA Y RENDERIZADO --- */
     function getFilteredList() {
         const searchInput = document.getElementById('searchInput');
@@ -8709,7 +8706,7 @@
         if (e.target === document.getElementById('deletePcOfflineModal')) cerrarModalBorrarPC();
     });
 
-    /* --- INICIALIZACIÓN DE EVENTOS DE AUDIO Y VIDEO --- */
+	/* --- INICIALIZACIÓN DE EVENTOS DE AUDIO Y VIDEO --- */
     function setupMediaEvents() {
         const slider = document.getElementById('progressSlider');
         const tCur = document.getElementById('timeCurrent');
@@ -8726,7 +8723,7 @@
             }
 
             const activeVid = getActiveVideo();
-            if (activeVid && !document.hidden && currentActivePlayUrl && activeVid.dataset.loadedUrl !== currentActivePlayUrl && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta || proyeccionOcultaTemporalmente)) {
+            if (activeVid && !document.hidden && currentActivePlayUrl && activeVid.dataset.loadedUrl !== currentActivePlayUrl && !debeOcultarVideoEnPrincipal()) {
                 reanudarVideoLocalSinReiniciarAudio();
             } else if (activeVid && !document.hidden && activeVid.readyState >= 2 && performance.now() > videoSyncCooldownUntil) {
                 if (!isUserPaused && activeVid.paused) {
@@ -8804,6 +8801,7 @@
                     badge.style.color = "";
                     badge.style.borderColor = "";
                 }
+                actualizarPortadaSoloAudio();
             }
         });
 
@@ -8855,7 +8853,7 @@
                     if (masterAudio.paused) {
                         masterAudio.play().catch(() => {});
                     }
-                    if (activeVid && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta || proyeccionOcultaTemporalmente)) {
+                    if (activeVid && !debeOcultarVideoEnPrincipal()) {
                         if (currentActivePlayUrl && (!activeVid.src || activeVid.dataset.loadedUrl !== currentActivePlayUrl)) {
                             reanudarVideoLocalSinReiniciarAudio();
                         } else {
