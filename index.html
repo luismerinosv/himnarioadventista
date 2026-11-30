@@ -9036,10 +9036,15 @@ window.addEventListener('DOMContentLoaded', async () => {
         const autoPlayChk = document.getElementById('autoPlayAllCheckbox');
         if (autoPlayChk) autoPlayChk.checked = false;
 
-        cargarListasDesdeStorage();
+		cargarListasDesdeStorage();
         setupMediaEvents();
+        if (window.electronProjector && typeof initElectronBridge === 'function') {
+            initElectronBridge();
+        }
         await detectarPantallas(false);
-        solicitarPermisoPantallasAlInicio();
+        if (!window.electronProjector) {
+            solicitarPermisoPantallasAlInicio();
+        }
         inicializarProteccionBotonAtras();
 
         const winBtn = document.getElementById('downloadWinBtn');
@@ -9092,14 +9097,16 @@ window.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-	/* =========================================================================
+/* =========================================================================
        PUENTE NATIVO DE SEGUNDA PANTALLA PARA ELECTRON (WINDOWS)
        ========================================================================= */
-    (function initElectronNativeProjector() {
-        if (!window.electronProjector) return;
+    function initElectronNativeProjector() {
+        if (!window.electronProjector || window.__electronBridgeReady) return;
+        window.__electronBridgeReady = true;
 
-        // Evita que actualizarModoProyeccion intente usar la API web de Chrome
+        // Fuerza re-lectura de pantallas desde Electron en lugar de usar la API web
         solicitarDetallesPantallasSilencioso = async function() {
+            await detectarPantallas(false);
             return true;
         };
 
@@ -9120,7 +9127,8 @@ window.addEventListener('DOMContentLoaded', async () => {
                         isPrimary: Boolean(d.isPrimary),
                         isInternal: Boolean(d.isPrimary)
                     }));
-                    actualizarSelectPantallas(false);
+                    // 'true' permite auto-seleccionar la pantalla externa si existe
+                    actualizarSelectPantallas(true);
                     return;
                 }
             } catch (e) {
@@ -9129,7 +9137,6 @@ window.addEventListener('DOMContentLoaded', async () => {
             return origDetectarPantallas(interactive);
         };
 
-        const origAbrirVentana = abrirVentanaProyectorEnMonitor;
         abrirVentanaProyectorEnMonitor = function(screenIdx, targetScreen) {
             const urlProyector = obtenerUrlLimpiaProyector();
             const displayId = (targetScreen && targetScreen.id !== undefined) ? targetScreen.id : null;
@@ -9160,7 +9167,21 @@ window.addEventListener('DOMContentLoaded', async () => {
             }
             return origCerrarInactivas(indicesActivosSet);
         };
-    })();
+
+        // Re-detectar pantallas al abrir el selector o volver a enfocar la ventana
+        const screenSel = document.getElementById('screenSelect');
+        if (screenSel) {
+            screenSel.addEventListener('pointerdown', () => detectarPantallas(false));
+        }
+        window.addEventListener('focus', () => detectarPantallas(false));
+
+        // Ejecutar inmediatamente para sobrescribir cualquier lectura previa de DOMContentLoaded
+        detectarPantallas(false);
+    }
+
+    initElectronNativeProjector();
+    window.addEventListener('DOMContentLoaded', initElectronNativeProjector);
+    window.addEventListener('load', initElectronNativeProjector);
 </script>
 
 </body>
