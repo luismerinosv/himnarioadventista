@@ -1682,7 +1682,8 @@
                 font-size: 0.69rem;
             }
 
-            #multiScreenBtn {
+            #multiScreenBtn,
+            #screenPermBtn {
                 padding: 2px 5px !important;
                 font-size: 0.66rem !important;
             }
@@ -2693,6 +2694,7 @@
                 </select>
 
                 <button type="button" id="multiScreenBtn" class="btn-mini-pl" onclick="togglePanelMultiPantalla()" title="Elegir varias pantallas a la vez">+ Pantallas</button>
+                <button type="button" id="screenPermBtn" class="btn-mini-pl" onclick="solicitarPermisoPantallasManual()" title="Solicitar permiso al navegador para abrir ventanas en pantalla completa en segunda o más pantallas">Permiso Pantallas</button>
 
                 <div id="multiScreenPopover" style="display:none; position:fixed; z-index:99990; background:#1e150e; border:1px solid rgba(224,185,130,0.35); border-radius:10px; padding:10px 12px; box-shadow:0 12px 30px rgba(0,0,0,0.85); min-width:250px;">
                     <div style="font-size:0.76rem; font-weight:700; color:#e3a352; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
@@ -5872,6 +5874,7 @@
                 rawScreen: s
             }));
             actualizarSelectPantallas(true);
+            actualizarEstadoBotonPermisoPantallas(true);
 
             screenDetails.onscreenschange = () => {
                 rawScreenDetailsScreens = [...screenDetails.screens];
@@ -6006,6 +6009,44 @@
         }
     }
 
+    function actualizarEstadoBotonPermisoPantallas(concedido) {
+        const btn = document.getElementById('screenPermBtn');
+        if (!btn) return;
+        if (concedido) {
+            btn.textContent = 'Pantallas OK';
+            btn.classList.add('active');
+            btn.title = 'Permiso de múltiples pantallas concedido';
+        } else {
+            btn.textContent = 'Permiso Pantallas';
+            btn.classList.remove('active');
+            btn.title = 'Solicitar permiso al navegador para abrir ventanas en pantalla completa en segunda o más pantallas';
+        }
+    }
+
+    async function solicitarPermisoPantallasManual() {
+        if (!('getScreenDetails' in window)) {
+            mostrarToast("Tu navegador no soporta la API de múltiples pantallas. Usa Chrome o Edge en PC.");
+            return;
+        }
+        try {
+            const ok = await solicitarDetallesPantallasSilencioso();
+            if (ok) {
+                actualizarEstadoBotonPermisoPantallas(true);
+                const cant = displaysList.length;
+                mostrarToast(`Permiso concedido: ${cant} ${cant === 1 ? 'pantalla detectada' : 'pantallas detectadas'}.`);
+                if (document.getElementById('secondaryScreenCheckbox').checked) {
+                    actualizarModoProyeccion();
+                }
+            } else {
+                actualizarEstadoBotonPermisoPantallas(false);
+                mostrarToast("Permiso denegado. Activa 'Gestión de ventanas' en el icono junto a la URL.");
+            }
+        } catch (err) {
+            actualizarEstadoBotonPermisoPantallas(false);
+            mostrarToast("No se pudo obtener el permiso de ventanas en múltiples pantallas.");
+        }
+    }
+
     function abrirVentanaProyectorEnMonitor(screenIdx, targetScreen) {
         const left = targetScreen ? Math.round(targetScreen.left) : (window.screen.availWidth || 1920);
         const top = targetScreen ? Math.round(targetScreen.top) : 0;
@@ -6029,7 +6070,7 @@
             return { isExtensionManaged: true };
         }
 
-        // Método nativo universal: abrir popup posicionado en el monitor destino SIN await previo
+        // Método nativo Window Management API: abrir popup posicionado en el monitor destino SIN await previo
         // para conservar la activación transitoria del usuario (transient user activation)
         const winName = `HimnarioProyector_${screenIdx}`;
         const popupFeatures = `popup=yes,fullscreen=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,directories=no,status=no,scrollbars=no,resizable=yes`;
@@ -6281,15 +6322,31 @@
             stage.style.display = 'flex';
         }
 
-        function activarFullscreenNativo() {
+        async function activarFullscreenNativo() {
             if (esModoOBS) return;
             const elem = document.documentElement || stage;
             const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
             if (!document.fullscreenElement && !document.webkitFullscreenElement && req) {
-                req.call(elem, { navigationUI: 'hide' }).then(() => {
+                let currentRawScreen = null;
+                if ('getScreenDetails' in window) {
+                    try {
+                        const details = await window.getScreenDetails();
+                        if (details && details.currentScreen) {
+                            currentRawScreen = details.currentScreen;
+                        }
+                    } catch (e) {}
+                }
+                const fsOpts = currentRawScreen
+                    ? { screen: currentRawScreen, navigationUI: 'hide' }
+                    : { navigationUI: 'hide' };
+                req.call(elem, fsOpts).then(() => {
                     if (fsPrompt) fsPrompt.style.display = 'none';
                 }).catch(() => {
-                    if (fsPrompt) fsPrompt.style.display = 'block';
+                    req.call(elem, { navigationUI: 'hide' }).then(() => {
+                        if (fsPrompt) fsPrompt.style.display = 'none';
+                    }).catch(() => {
+                        if (fsPrompt) fsPrompt.style.display = 'block';
+                    });
                 });
             } else if (document.fullscreenElement || document.webkitFullscreenElement) {
                 if (fsPrompt) fsPrompt.style.display = 'none';
