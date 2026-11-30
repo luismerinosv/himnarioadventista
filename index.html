@@ -2700,9 +2700,8 @@
                     <option value="-1">Cargando pantallas...</option>
                 </select>
 
-                <button type="button" id="toggleHideProjectorBtn" class="btn-mini-pl" style="display:none;" onclick="toggleOcultarProyeccion()" title="Ocultar o volver a mostrar el himnario en la segunda pantalla">Ocultar</button>
-
                 <button type="button" id="multiScreenBtn" class="btn-mini-pl" onclick="togglePanelMultiPantalla()" title="Elegir varias pantallas a la vez">+ Pantallas</button>
+                <button type="button" id="toggleHideProjectorBtn" class="btn-mini-pl" style="display:none;" onclick="toggleOcultarProyeccion()" title="Ocultar o volver a mostrar el himnario en la segunda pantalla">Ocultar</button>
 
                 <div id="multiScreenPopover" style="display:none; position:fixed; z-index:99990; background:#1e150e; border:1px solid rgba(224,185,130,0.35); border-radius:10px; padding:10px 12px; box-shadow:0 12px 30px rgba(0,0,0,0.85); min-width:250px;">
                     <div style="font-size:0.76rem; font-weight:700; color:#e3a352; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
@@ -6216,36 +6215,6 @@
         const procesarMensajeEnPopup = (data) => {
             if (!data || !data.type || win.closed) return;
 
-            if (data.type === 'HIDE_PROJECTION') {
-                if (stage) stage.style.visibility = 'hidden';
-                if (doc.fullscreenElement || doc.webkitFullscreenElement) {
-                    try {
-                        const exitFs = doc.exitFullscreen || doc.webkitExitFullscreen;
-                        if (exitFs) exitFs.call(doc).catch(() => {});
-                    } catch (e) {}
-                }
-                try {
-                    win.resizeTo(1, 1);
-                    win.moveTo(-32000, -32000);
-                } catch (e) {}
-                return;
-            } else if (data.type === 'SHOW_PROJECTION') {
-                if (stage) stage.style.visibility = 'visible';
-                const targetLeft = rawScreen ? (rawScreen.availLeft !== undefined ? rawScreen.availLeft : rawScreen.left) : (win.screen.availLeft || 0);
-                const targetTop = rawScreen ? (rawScreen.availTop !== undefined ? rawScreen.availTop : rawScreen.top) : (win.screen.availTop || 0);
-                const targetWidth = rawScreen ? (rawScreen.availWidth || rawScreen.width) : (win.screen.availWidth || 1280);
-                const targetHeight = rawScreen ? (rawScreen.availHeight || rawScreen.height) : (win.screen.availHeight || 720);
-                try {
-                    win.moveTo(targetLeft, targetTop);
-                    win.resizeTo(targetWidth, targetHeight);
-                    win.focus();
-                } catch (e) {}
-                solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk) => {
-                    if (!fsOk && fsPrompt) fsPrompt.style.display = 'block';
-                });
-                return;
-            }
-
             if (data.type === 'SOLO_AUDIO_STATE') {
                 aplicarSoloAudioEnPopup(data.soloAudio, data.coverUrl || '');
                 if (!data.soloAudio && currentUrl && activeV) {
@@ -6481,61 +6450,66 @@
     }
 
     let proyeccionComoPantallaCompleta = false;
-    let proyeccionOculta = false;
+    let proyeccionOcultaTemporalmente = false;
 
     function actualizarBotonOcultarProyeccion() {
         const btn = document.getElementById('toggleHideProjectorBtn');
-        const badge = document.getElementById('projectionStatusBadge');
-        const checkbox = document.getElementById('secondaryScreenCheckbox');
-        if (!btn) return;
+        const chk = document.getElementById('secondaryScreenCheckbox');
+        if (!btn || !chk) return;
 
-        const proyectandoEnExterna = Boolean(checkbox && checkbox.checked) && !proyeccionComoPantallaCompleta;
-        if (proyectandoEnExterna) {
+        if (chk.checked) {
             btn.style.display = 'inline-flex';
-            if (proyeccionOculta) {
+            if (proyeccionOcultaTemporalmente) {
                 btn.textContent = 'Mostrar';
                 btn.classList.add('active-toggle');
-                if (badge) badge.innerText = 'Proyección oculta';
+                btn.title = 'Volver a mostrar el himnario en la segunda pantalla';
             } else {
                 btn.textContent = 'Ocultar';
                 btn.classList.remove('active-toggle');
+                btn.title = 'Ocultar el himnario para usar la segunda pantalla libremente';
             }
         } else {
             btn.style.display = 'none';
-            btn.textContent = 'Ocultar';
             btn.classList.remove('active-toggle');
-            proyeccionOculta = false;
+            proyeccionOcultaTemporalmente = false;
         }
     }
 
     function toggleOcultarProyeccion() {
-        const checkbox = document.getElementById('secondaryScreenCheckbox');
-        if (!checkbox || !checkbox.checked || proyeccionComoPantallaCompleta) return;
+        const chk = document.getElementById('secondaryScreenCheckbox');
+        if (!chk || !chk.checked) return;
 
-        proyeccionOculta = !proyeccionOculta;
+        proyeccionOcultaTemporalmente = !proyeccionOcultaTemporalmente;
         const badge = document.getElementById('projectionStatusBadge');
 
-        if (proyeccionOculta) {
-            enviarMensajeAVentanasProyector({ type: 'HIDE_PROJECTION' });
-            actualizarBotonOcultarProyeccion();
-            mostrarToast('Himnario oculto en la segunda pantalla');
-        } else {
-            enviarMensajeAVentanasProyector({ type: 'SHOW_PROJECTION' });
-            if (badge) {
-                const indicesActivos = obtenerIndicesPantallasSeleccionadas();
-                if (indicesActivos.size > 1) {
-                    badge.innerText = `Proyectando (${indicesActivos.size} pantallas)`;
-                } else {
-                    const [unicoIdx] = indicesActivos;
-                    const targetScreen = displaysList[unicoIdx] || displaysList[0];
-                    badge.innerText = `Proyectando: ${targetScreen ? targetScreen.label : 'Pantalla Externa'}`;
+        if (proyeccionOcultaTemporalmente) {
+            if (proyeccionComoPantallaCompleta) {
+                proyeccionComoPantallaCompleta = false;
+                if (document.fullscreenElement) {
+                    try { document.exitFullscreen(); } catch (e) {}
                 }
             }
-            actualizarBotonOcultarProyeccion();
-            if (currentHimno) {
-                enviarEstadoAlProyector(isCurrentlyPlaying);
+            if (activePresentationConnection) {
+                try { activePresentationConnection.terminate(); } catch (e) {}
+                activePresentationConnection = null;
             }
-            mostrarToast('Himnario visible en la segunda pantalla');
+            cerrarVentanasProyectorInactivas(new Set());
+            enviarMensajeAVentanasProyector({ type: 'CLOSE' });
+
+            if (badge) {
+                badge.innerText = "Proyección oculta";
+                badge.style.background = "";
+                badge.style.color = "";
+                badge.style.borderColor = "";
+            }
+            actualizarBotonOcultarProyeccion();
+            actualizarPortadaSoloAudio();
+            if (currentHimno && !soloAudioActivo) {
+                reanudarVideoLocalSinReiniciarAudio();
+            }
+        } else {
+            actualizarBotonOcultarProyeccion();
+            actualizarModoProyeccion();
         }
     }
 
@@ -6554,7 +6528,15 @@
         const checkbox = document.getElementById('secondaryScreenCheckbox');
         const badge = document.getElementById('projectionStatusBadge');
 
+        if (!checkbox.checked) {
+            proyeccionOcultaTemporalmente = false;
+        }
+        actualizarBotonOcultarProyeccion();
+
         if (checkbox.checked) {
+            if (proyeccionOcultaTemporalmente) {
+                return;
+            }
             // Si aún no se tienen detalles de monitores, disparar la solicitud en segundo plano
             // SIN bloquear el flujo síncrono del clic
             let promesaDetalles = null;
@@ -6567,8 +6549,6 @@
                 enviarMensajeAVentanasProyector({ type: 'CLOSE' });
 
                 proyeccionComoPantallaCompleta = true;
-                proyeccionOculta = false;
-                actualizarBotonOcultarProyeccion();
                 badge.innerText = "Proyectando (Pantalla completa)";
                 badge.style.background = "var(--accent-gold-soft)";
                 badge.style.color = "#e8b36d";
@@ -6605,7 +6585,6 @@
                     badge.style.background = "var(--accent-gold-soft)";
                     badge.style.color = "#e8b36d";
                     badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
-                    actualizarBotonOcultarProyeccion();
                     actualizarPortadaSoloAudio();
 
                     const sincronizarConexionPresentacion = () => {
@@ -6649,7 +6628,6 @@
                         badge.style.background = "var(--accent-gold-soft)";
                         badge.style.color = "#e8b36d";
                         badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
-                        actualizarBotonOcultarProyeccion();
                         actualizarPortadaSoloAudio();
                         if (currentHimno) {
                             enviarEstadoAlProyector(isCurrentlyPlaying);
@@ -6689,7 +6667,6 @@
             badge.style.color = "#e8b36d";
             badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
 
-            actualizarBotonOcultarProyeccion();
             actualizarPortadaSoloAudio();
 
             if (promesaDetalles) {
@@ -6722,8 +6699,6 @@
             }
             cerrarVentanasProyectorInactivas(new Set());
             enviarMensajeAVentanasProyector({ type: 'CLOSE' });
-            proyeccionOculta = false;
-            actualizarBotonOcultarProyeccion();
             badge.innerText = "Pantalla única";
             badge.style.background = "";
             badge.style.color = "";
@@ -6863,23 +6838,6 @@
             const data = event.data;
             if (!data || !data.type) return;
 
-            if (data.type === 'HIDE_PROJECTION') {
-                if (stage) stage.style.visibility = 'hidden';
-                if (!esModoOBS && (document.fullscreenElement || document.webkitFullscreenElement)) {
-                    try {
-                        const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
-                        if (exitFs) exitFs.call(document).catch(() => {});
-                    } catch (e) {}
-                }
-                return;
-            } else if (data.type === 'SHOW_PROJECTION') {
-                if (stage) stage.style.visibility = 'visible';
-                if (!esModoOBS) {
-                    activarFullscreenNativo();
-                }
-                return;
-            }
-
             if (data.type === 'SOLO_AUDIO_STATE') {
                 aplicarSoloAudioEnReceptor(data.soloAudio, data.coverUrl || '');
                 if (!data.soloAudio && currentUrl && activeV) {
@@ -6892,7 +6850,7 @@
                 }
             } else if (data.type === 'LOAD_AND_PLAY') {
                 const reqId = ++videoLoadRequestId;
-                if (!esModoOBS && !document.fullscreenElement && stage.style.visibility !== 'hidden') {
+                if (!esModoOBS && !document.fullscreenElement) {
                     activarFullscreenNativo();
                 }
                 poster.style.display = 'none';
@@ -7239,7 +7197,7 @@
 
     async function enviarEstadoAlProyector(playing) {
         const hayVentanaProyector = (projectionWindow && !projectionWindow.closed) || projectionWindowsMap.size > 0;
-        const hayProyectorActivo = document.getElementById('secondaryScreenCheckbox').checked || hayVentanaProyector || Boolean(activePresentationConnection);
+        const hayProyectorActivo = (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionOcultaTemporalmente) || hayVentanaProyector || Boolean(activePresentationConnection);
         if (!hayProyectorActivo && !obsConnected) return;
         if (!currentHimno) return;
 
@@ -7254,15 +7212,13 @@
             }
         }
 
-        if (!proyeccionOculta) {
-            projectionWindowsMap.forEach((win, idx) => {
-                if (win && !win.closed && !win.isExtensionManaged) {
-                    const targetScreen = displaysList[idx];
-                    const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
-                    solicitarPantallaCompletaEnVentana(win, rawScreen);
-                }
-            });
-        }
+        projectionWindowsMap.forEach((win, idx) => {
+            if (win && !win.closed && !win.isExtensionManaged) {
+                const targetScreen = displaysList[idx];
+                const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
+                solicitarPantallaCompletaEnVentana(win, rawScreen);
+            }
+        });
 
         const immediateUrl = (currentActivePlayUrl && !currentActivePlayUrl.startsWith('blob:'))
             ? currentActivePlayUrl
@@ -7415,7 +7371,7 @@
 
         document.getElementById('posterOverlay').style.display = 'none';
 
-        const hayProyectorParaEnviar = document.getElementById('secondaryScreenCheckbox').checked || obsConnected || Boolean(activePresentationConnection) || projectionWindowsMap.size > 0;
+        const hayProyectorParaEnviar = (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionOcultaTemporalmente) || obsConnected || Boolean(activePresentationConnection) || projectionWindowsMap.size > 0;
         if (hayProyectorParaEnviar) {
             const immediateProjUrl = (initialUrl && !initialUrl.startsWith('blob:'))
                 ? initialUrl
@@ -7511,7 +7467,7 @@
             masterAudio.load();
         }
 
-        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
+        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta && !proyeccionOcultaTemporalmente);
         if (!document.hidden && !ocultarVideoLocal) {
             configurarVideoSilencioso(inactiveVid);
             inactiveVid.dataset.loadedUrl = resolvedTargetUrl;
@@ -7555,7 +7511,7 @@
         renderList(getFilteredList());
         scrollToActiveItem(h.num);
 
-        if (document.getElementById('secondaryScreenCheckbox').checked || obsConnected || activePresentationConnection || projectionWindowsMap.size > 0) {
+        if ((document.getElementById('secondaryScreenCheckbox').checked && !proyeccionOcultaTemporalmente) || obsConnected || activePresentationConnection || projectionWindowsMap.size > 0) {
             const immediateSent = (initialUrl && !initialUrl.startsWith('blob:')) ? initialUrl : getHymnVideoUrl(h, isInst);
             (async () => {
                 const projectorVideoUrl = resolvedTargetUrl.startsWith('blob:')
@@ -8052,7 +8008,7 @@
 
     function reanudarVideoLocalSinReiniciarAudio() {
         if (!currentHimno) return;
-        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta);
+        const ocultarVideoLocal = soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta && !proyeccionOcultaTemporalmente);
         if (ocultarVideoLocal || document.hidden) return;
 
         document.body.classList.remove('solo-audio-mode', 'projecting-external');
@@ -8166,13 +8122,13 @@
 
         actualizarPortadaSoloAudio();
 
-        if (!soloAudioActivo && currentHimno && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta)) {
+        if (!soloAudioActivo && currentHimno && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta || proyeccionOcultaTemporalmente)) {
             reanudarVideoLocalSinReiniciarAudio();
         }
     }
 
     function sincronizarCuerpoSoloAudio() {
-        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta;
+        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta && !proyeccionOcultaTemporalmente;
         const ocultarVideo = soloAudioActivo || hayProyectorExterno;
         const tieneHimno = Boolean(currentHimno);
 
@@ -8213,7 +8169,7 @@
 
         if (!currentHimno) return;
 
-        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta;
+        const hayProyectorExterno = Boolean(document.getElementById('secondaryScreenCheckbox')?.checked) && !proyeccionComoPantallaCompleta && !proyeccionOcultaTemporalmente;
         if (!soloAudioActivo && !hayProyectorExterno) return;
 
         const reqId = ++soloAudioCoverRequestId;
@@ -8906,6 +8862,7 @@
                 const chk = document.getElementById('secondaryScreenCheckbox');
                 const badge = document.getElementById('projectionStatusBadge');
                 if (chk) chk.checked = false;
+                actualizarBotonOcultarProyeccion();
                 if (badge) {
                     badge.innerText = "Pantalla única";
                     badge.style.background = "";
@@ -8963,7 +8920,7 @@
                     if (masterAudio.paused) {
                         masterAudio.play().catch(() => {});
                     }
-                    if (activeVid && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta)) {
+                    if (activeVid && !soloAudioActivo && (!document.getElementById('secondaryScreenCheckbox').checked || proyeccionComoPantallaCompleta || proyeccionOcultaTemporalmente)) {
                         if (!activeVid.src && currentActivePlayUrl) {
                             configurarVideoSilencioso(activeVid);
                             activeVid.dataset.loadedUrl = currentActivePlayUrl;
@@ -8988,17 +8945,13 @@
 
     syncChannel.onmessage = (event) => {
         if (event.data && event.data.type === 'PROJECTOR_READY') {
-            if (proyeccionOculta) {
-                enviarMensajeAVentanasProyector({ type: 'HIDE_PROJECTION' });
-            } else {
-                projectionWindowsMap.forEach((win, idx) => {
-                    if (win && !win.closed && !win.isExtensionManaged) {
-                        const targetScreen = displaysList[idx];
-                        const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
-                        solicitarPantallaCompletaEnVentana(win, rawScreen);
-                    }
-                });
-            }
+            projectionWindowsMap.forEach((win, idx) => {
+                if (win && !win.closed && !win.isExtensionManaged) {
+                    const targetScreen = displaysList[idx];
+                    const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
+                    solicitarPantallaCompletaEnVentana(win, rawScreen);
+                }
+            });
             if (currentHimno) {
                 enviarEstadoAlProyector(isCurrentlyPlaying);
             }
