@@ -2522,6 +2522,7 @@
             opacity: 0 !important;
             visibility: hidden !important;
             pointer-events: none !important;
+            transition: none !important;
         }
         body.solo-audio-mode.has-active-hymn #soloAudioCoverBox,
         body.projecting-external.has-active-hymn #soloAudioCoverBox {
@@ -5964,32 +5965,42 @@
         if (!win || win.closed) return Promise.resolve(false);
         try {
             const doc = win.document;
-            const elem = doc && (doc.getElementById('nativeProjectionStage') || doc.documentElement);
+            if (!doc) return Promise.resolve(false);
+            if (doc.fullscreenElement || doc.webkitFullscreenElement) return Promise.resolve(true);
+
+            const stage = doc.getElementById('nativeProjectionStage');
+            const root = doc.documentElement;
+            const elem = (stage && stage.offsetParent !== null) ? stage : (root || stage);
             if (!elem) return Promise.resolve(false);
-            if (doc.fullscreenElement) return Promise.resolve(true);
 
             const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
             if (!req) return Promise.resolve(false);
 
-            const fsOpts = (screenObj && typeof screenObj === 'object')
-                ? { screen: screenObj, navigationUI: 'hide' }
-                : { navigationUI: 'hide' };
+            const intentarFs = (targetEl, opts) => {
+                try {
+                    const res = opts ? req.call(targetEl, opts) : req.call(targetEl);
+                    if (res && typeof res.then === 'function') {
+                        return res.then(() => {
+                            const prompt = doc.getElementById('nativeFsPrompt');
+                            if (prompt) prompt.style.display = 'none';
+                            return true;
+                        }).catch(() => false);
+                    }
+                    return Promise.resolve(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+                } catch (err) {
+                    return Promise.resolve(false);
+                }
+            };
 
-            const p = req.call(elem, fsOpts);
-            if (p && typeof p.then === 'function') {
-                return p.then(() => {
-                    const prompt = doc.getElementById('nativeFsPrompt');
-                    if (prompt) prompt.style.display = 'none';
-                    return true;
-                }).catch(() => {
-                    return req.call(elem, { navigationUI: 'hide' }).then(() => {
-                        const prompt = doc.getElementById('nativeFsPrompt');
-                        if (prompt) prompt.style.display = 'none';
-                        return true;
-                    }).catch(() => false);
-                });
-            }
-            return Promise.resolve(true);
+            return (async () => {
+                if (screenObj && typeof screenObj === 'object') {
+                    if (await intentarFs(root, { screen: screenObj, navigationUI: 'hide' })) return true;
+                    if (stage && stage !== root && await intentarFs(stage, { screen: screenObj, navigationUI: 'hide' })) return true;
+                }
+                if (await intentarFs(root, { navigationUI: 'hide' })) return true;
+                if (stage && stage !== root && await intentarFs(stage, { navigationUI: 'hide' })) return true;
+                return await intentarFs(root, null);
+            })();
         } catch (e) {
             return Promise.resolve(false);
         }
@@ -6018,7 +6029,8 @@
             return { isExtensionManaged: true };
         }
 
-        // Método nativo universal (Window Management API + Fullscreen sin barras)
+        // Método nativo universal: abrir popup posicionado en el monitor destino SIN await previo
+        // para conservar la activación transitoria del usuario (transient user activation)
         const winName = `HimnarioProyector_${screenIdx}`;
         const popupFeatures = `popup=yes,fullscreen=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,directories=no,status=no,scrollbars=no,resizable=yes`;
 
@@ -6041,12 +6053,13 @@
                 solicitarPantallaCompletaEnVentana(win, rawScreen);
             };
 
-            // Intento inmediato aprovechando la activación transitoria del usuario
+            // Ejecución inmediata dentro del mismo turno síncrono del clic
             posicionarYFullscreen();
 
             const onReady = () => {
                 posicionarYFullscreen();
-                setTimeout(posicionarYFullscreen, 120);
+                setTimeout(posicionarYFullscreen, 80);
+                setTimeout(posicionarYFullscreen, 250);
             };
             win.addEventListener('DOMContentLoaded', onReady, { once: true });
             win.addEventListener('load', onReady, { once: true });
@@ -6068,23 +6081,19 @@
     function solicitarPermisoPantallasAlInicio() {
         if (IS_NATIVE_PROJECTOR || IS_OBS_SOURCE) return;
         if (!('getScreenDetails' in window)) return;
-        const PREF_KEY = 'himnario_screen_perm_prompted_v1';
-        if (localStorage.getItem(PREF_KEY) === '1') return;
 
         const pedirPermiso = async () => {
             document.removeEventListener('pointerdown', pedirPermiso, true);
             document.removeEventListener('keydown', pedirPermiso, true);
             try {
-                localStorage.setItem(PREF_KEY, '1');
                 await solicitarDetallesPantallasSilencioso();
             } catch (e) {}
         };
 
-        // Intentar de inmediato si el navegador lo permite y asegurar en la primera interacción
+        // Intentar de inmediato y asegurar en la primera interacción del usuario
+        // para que al marcar "Proyectar en" los monitores ya estén cargados sin perder el gesto
         solicitarDetallesPantallasSilencioso().then((ok) => {
-            if (ok) {
-                try { localStorage.setItem(PREF_KEY, '1'); } catch (e) {}
-            } else {
+            if (!ok) {
                 document.addEventListener('pointerdown', pedirPermiso, { capture: true, once: true });
                 document.addEventListener('keydown', pedirPermiso, { capture: true, once: true });
             }
@@ -6148,9 +6157,11 @@
         const badge = document.getElementById('projectionStatusBadge');
 
         if (checkbox.checked) {
-            // Solicitar detalles de monitores (dispara el permiso nativo si aún no se ha concedido)
+            // Si aún no se tienen detalles de monitores, disparar la solicitud SIN await bloqueante
+            // para no perder la activación transitoria del clic al abrir el popup en pantalla completa
+            let promesaDetalles = null;
             if ('getScreenDetails' in window && rawScreenDetailsScreens.length === 0) {
-                await solicitarDetallesPantallasSilencioso();
+                promesaDetalles = solicitarDetallesPantallasSilencioso();
             }
 
             // Si solo hay una pantalla o está seleccionada únicamente la pantalla principal, proyectar hace lo mismo que Pantalla Completa
@@ -6213,6 +6224,19 @@
 
             actualizarPortadaSoloAudio();
 
+            if (promesaDetalles) {
+                promesaDetalles.then((ok) => {
+                    if (!ok || !checkbox.checked) return;
+                    const nuevosIndices = obtenerIndicesPantallasSeleccionadas();
+                    nuevosIndices.forEach(idx => {
+                        const targetScreen = displaysList[idx] || displaysList[0];
+                        if (targetScreen) {
+                            abrirVentanaProyectorEnMonitor(idx, targetScreen);
+                        }
+                    });
+                });
+            }
+
             if (currentHimno) {
                 setTimeout(() => {
                     enviarEstadoAlProyector(isCurrentlyPlaying);
@@ -6259,14 +6283,16 @@
 
         function activarFullscreenNativo() {
             if (esModoOBS) return;
-            const elem = stage || document.documentElement;
+            const elem = document.documentElement || stage;
             const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
-            if (!document.fullscreenElement && req) {
+            if (!document.fullscreenElement && !document.webkitFullscreenElement && req) {
                 req.call(elem, { navigationUI: 'hide' }).then(() => {
                     if (fsPrompt) fsPrompt.style.display = 'none';
                 }).catch(() => {
                     if (fsPrompt) fsPrompt.style.display = 'block';
                 });
+            } else if (document.fullscreenElement || document.webkitFullscreenElement) {
+                if (fsPrompt) fsPrompt.style.display = 'none';
             }
         }
 
@@ -7347,27 +7373,57 @@
 
         document.getElementById('posterOverlay').style.display = 'none';
 
-        const sincronizarYMostrar = (vid) => {
-            if (!useVideoAudioFallback && !isNaN(masterAudio.currentTime) && masterAudio.currentTime > 0.05) {
-                try { vid.currentTime = masterAudio.currentTime; } catch (e) {}
-            }
+        const sincronizarYMostrar = (vid, hacerVisibleDespues = false) => {
+            const targetTime = (!useVideoAudioFallback && !isNaN(masterAudio.currentTime)) ? masterAudio.currentTime : 0;
             vid.playbackRate = currentSpeed;
-            if (isCurrentlyPlaying && !document.hidden) {
-                vid.play().catch(() => {});
+
+            const revelarYReproducir = () => {
+                if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
+                if (hacerVisibleDespues) {
+                    if (vid !== activeVid) {
+                        activeVid.classList.remove('active');
+                        activeVid.pause();
+                    }
+                    vid.classList.add('active');
+                }
+                videoSyncCooldownUntil = performance.now() + 900;
+                if (isCurrentlyPlaying && !document.hidden) {
+                    vid.play().catch(() => {});
+                } else {
+                    vid.pause();
+                }
+            };
+
+            if (targetTime > 0.05 && Math.abs(vid.currentTime - targetTime) > 0.08) {
+                let done = false;
+                const finishSeek = () => {
+                    if (done) return;
+                    done = true;
+                    vid.removeEventListener('seeked', finishSeek);
+                    revelarYReproducir();
+                };
+                vid.addEventListener('seeked', finishSeek, { once: true });
+                try {
+                    vid.currentTime = targetTime;
+                } catch (e) {
+                    finishSeek();
+                    return;
+                }
+                setTimeout(finishSeek, 180);
             } else {
-                vid.pause();
+                revelarYReproducir();
             }
         };
 
         if (activeVid.dataset.loadedUrl === url && activeVid.readyState >= 2) {
-            activeVid.classList.add('active');
             if (inactiveVid) inactiveVid.classList.remove('active');
-            sincronizarYMostrar(activeVid);
+            sincronizarYMostrar(activeVid, true);
             return;
         }
 
         const targetVid = inactiveVid || activeVid;
         configurarVideoSilencioso(targetVid);
+        targetVid.classList.remove('active');
         targetVid.dataset.loadedUrl = url;
         targetVid.src = url;
         targetVid.playbackRate = currentSpeed;
@@ -7378,13 +7434,7 @@
             targetVid.oncanplay = null;
             targetVid.onerror = null;
             if (soloAudioActivo || (document.getElementById('secondaryScreenCheckbox').checked && !proyeccionComoPantallaCompleta)) return;
-
-            if (targetVid !== activeVid) {
-                activeVid.classList.remove('active');
-                activeVid.pause();
-            }
-            targetVid.classList.add('active');
-            sincronizarYMostrar(targetVid);
+            sincronizarYMostrar(targetVid, true);
         };
 
         targetVid.onloadeddata = onReady;
@@ -7420,8 +7470,10 @@
                 const v = document.getElementById(id);
                 if (v) {
                     v.pause();
+                    v.classList.remove('active');
                     v.removeAttribute('src');
                     v.dataset.loadedUrl = '';
+                    try { v.load(); } catch (e) {}
                 }
             });
             if (tieneHimno) {
@@ -8222,6 +8274,13 @@
 
     syncChannel.onmessage = (event) => {
         if (event.data && event.data.type === 'PROJECTOR_READY') {
+            projectionWindowsMap.forEach((win, idx) => {
+                if (win && !win.closed && !win.isExtensionManaged) {
+                    const targetScreen = displaysList[idx];
+                    const rawScreen = (targetScreen && targetScreen.rawScreen) ? targetScreen.rawScreen : null;
+                    solicitarPantallaCompletaEnVentana(win, rawScreen);
+                }
+            });
             if (currentHimno) {
                 enviarEstadoAlProyector(isCurrentlyPlaying);
             }
