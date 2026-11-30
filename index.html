@@ -5786,8 +5786,14 @@
         const fallbackExtIndex = displaysList.findIndex(d => !d.isPrimary);
         const defaultTarget = extIndex !== -1 ? extIndex : (fallbackExtIndex !== -1 ? fallbackExtIndex : 0);
 
-        if (previousVal !== null && displaysList[Number(previousVal)]) {
+        let savedLabel = '';
+        try { savedLabel = localStorage.getItem(SCREEN_SELECTED_LABEL_KEY) || ''; } catch (e) {}
+        const savedIdx = savedLabel ? displaysList.findIndex(d => d.label === savedLabel) : -1;
+
+        if (previousVal !== null && displaysList[Number(previousVal)] && Number(previousVal) > 0) {
             select.value = previousVal;
+        } else if (savedIdx !== -1) {
+            select.value = String(savedIdx);
         } else {
             select.value = String(defaultTarget);
         }
@@ -6192,11 +6198,13 @@
                     const onListo = () => {
                         nextV.onloadeddata = null;
                         nextV.oncanplay = null;
+                        nextV.onloadedmetadata = null;
                         iniciarReproduccionEnVideo();
                     };
+                    nextV.onloadedmetadata = onListo;
                     nextV.onloadeddata = onListo;
                     nextV.oncanplay = onListo;
-                    if (nextV.readyState >= 2) {
+                    if (nextV.readyState >= 1) {
                         onListo();
                     }
                 } else {
@@ -6271,22 +6279,31 @@
         }
     }
 
+    const SCREEN_PERM_ASKED_KEY = 'himnario_screen_perm_asked_v1';
+    const SCREEN_SELECTED_LABEL_KEY = 'himnario_selected_screen_label_v1';
+
     function solicitarPermisoPantallasAlInicio() {
         if (IS_NATIVE_PROJECTOR || IS_OBS_SOURCE) return;
         if (!('getScreenDetails' in window)) return;
 
-        const pedirPermiso = async () => {
-            document.removeEventListener('pointerdown', pedirPermiso, true);
-            document.removeEventListener('keydown', pedirPermiso, true);
+        const pedirSoloPrimeraVez = async () => {
+            document.removeEventListener('pointerdown', pedirSoloPrimeraVez, true);
+            document.removeEventListener('keydown', pedirSoloPrimeraVez, true);
             try {
+                localStorage.setItem(SCREEN_PERM_ASKED_KEY, '1');
                 await solicitarDetallesPantallasSilencioso();
             } catch (e) {}
         };
 
         solicitarDetallesPantallasSilencioso().then((ok) => {
-            if (!ok) {
-                document.addEventListener('pointerdown', pedirPermiso, { capture: true, once: true });
-                document.addEventListener('keydown', pedirPermiso, { capture: true, once: true });
+            if (ok) {
+                try { localStorage.setItem(SCREEN_PERM_ASKED_KEY, '1'); } catch (e) {}
+                return;
+            }
+            const yaSePidioAntes = localStorage.getItem(SCREEN_PERM_ASKED_KEY) === '1';
+            if (!yaSePidioAntes) {
+                document.addEventListener('pointerdown', pedirSoloPrimeraVez, { capture: true, once: true });
+                document.addEventListener('keydown', pedirSoloPrimeraVez, { capture: true, once: true });
             }
         });
     }
@@ -6329,6 +6346,9 @@
 
     function alSeleccionarPantalla() {
         const primaryIdx = Number(document.getElementById('screenSelect')?.value ?? 0);
+        if (displaysList[primaryIdx] && displaysList[primaryIdx].label) {
+            try { localStorage.setItem(SCREEN_SELECTED_LABEL_KEY, displaysList[primaryIdx].label); } catch (e) {}
+        }
         selectedMultiScreenIndices.clear();
         selectedMultiScreenIndices.add(primaryIdx);
         renderizarCheckboxesMultiPantalla();
@@ -6406,11 +6426,16 @@
                     badge.style.borderColor = "rgba(216, 144, 62, 0.35)";
                     actualizarPortadaSoloAudio();
 
-                    conn.onconnect = () => {
+                    const sincronizarConexionPresentacion = () => {
                         if (currentHimno) {
                             enviarEstadoAlProyector(isCurrentlyPlaying);
+                            setTimeout(() => enviarEstadoAlProyector(isCurrentlyPlaying), 350);
                         }
                     };
+                    if (conn.state === 'connected') {
+                        sincronizarConexionPresentacion();
+                    }
+                    conn.onconnect = sincronizarConexionPresentacion;
                     conn.onclose = () => {
                         activePresentationConnection = null;
                         if (checkbox.checked) {
@@ -6642,14 +6667,23 @@
                     }
                 };
 
-                if (currentUrl !== data.videoUrl) {
+                if (currentUrl !== data.videoUrl || nextV.readyState < 1) {
                     currentUrl = data.videoUrl;
+                    nextV.muted = true;
                     nextV.src = data.videoUrl;
                     nextV.load();
-                    nextV.onloadeddata = () => {
+                    const onListoRec = () => {
+                        nextV.onloadedmetadata = null;
                         nextV.onloadeddata = null;
+                        nextV.oncanplay = null;
                         iniciarReproduccionEnVideo();
                     };
+                    nextV.onloadedmetadata = onListoRec;
+                    nextV.onloadeddata = onListoRec;
+                    nextV.oncanplay = onListoRec;
+                    if (nextV.readyState >= 1) {
+                        onListoRec();
+                    }
                 } else {
                     if (Math.abs(activeV.currentTime - (data.currentTime || 0)) > 0.35) {
                         activeV.currentTime = data.currentTime || 0;
@@ -6925,7 +6959,9 @@
         if (!currentHimno) return;
 
         const isInst = document.getElementById('instrumentalCheckbox').checked;
-        let videoUrl = currentActivePlayUrl || await resolverUrlHimnoValida(currentHimno, isInst) || getHymnVideoUrl(currentHimno, isInst);
+        let videoUrl = (currentActivePlayUrl && !currentActivePlayUrl.startsWith('blob:'))
+            ? currentActivePlayUrl
+            : (await resolverUrlHimnoValida(currentHimno, isInst) || getHymnVideoUrl(currentHimno, isInst));
         const audio = getPrimaryAudioEngine();
 
         if (obsConnected && playing) {
@@ -7192,14 +7228,19 @@
         renderList(getFilteredList());
         scrollToActiveItem(h.num);
 
-        if (document.getElementById('secondaryScreenCheckbox').checked || obsConnected) {
-            enviarMensajeAVentanasProyector({
-                type: 'LOAD_AND_PLAY',
-                videoUrl: resolvedTargetUrl,
-                isPlaying: autoPlay,
-                currentTime: 0,
-                playbackRate: currentSpeed
-            });
+        if (document.getElementById('secondaryScreenCheckbox').checked || obsConnected || activePresentationConnection || projectionWindowsMap.size > 0) {
+            (async () => {
+                const projectorVideoUrl = resolvedTargetUrl.startsWith('blob:')
+                    ? (await resolverUrlHimnoValida(h, isInst) || getHymnVideoUrl(h, isInst))
+                    : resolvedTargetUrl;
+                enviarMensajeAVentanasProyector({
+                    type: 'LOAD_AND_PLAY',
+                    videoUrl: projectorVideoUrl,
+                    isPlaying: autoPlay,
+                    currentTime: 0,
+                    playbackRate: currentSpeed
+                });
+            })();
             if (obsConnected && autoPlay) {
                 const targetScene = document.getElementById('obsHymnSceneSelect')?.value;
                 if (targetScene) cambiarEscenaEnOBS(targetScene);
