@@ -2660,7 +2660,7 @@
                 </button>
                 <a class="btn-ctrl" id="downloadWinBtn" href="HimnarioAdventista-Setup.exe" download style="display:none; text-decoration:none;" title="Descargar aplicación para Windows">
                     <svg class="ico" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5L10.5 4.4V11.5H3V5.5ZM11.5 4.2L21 2.8V11.5H11.5V4.2ZM3 12.5H10.5V19.6L3 18.5V12.5ZM11.5 12.5H21V21.2L11.5 19.8V12.5Z"/></svg>
-                    <span>Aplicación Windows</span>
+                    <span>Descargar para Windows</span>
                 </a>
                 <button class="btn-ctrl" id="saveMp4Btn" onclick="accionBotonDescargaExterna()" title="Guardar video MP4 o configurar carpetas en PC">
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -6428,6 +6428,7 @@
     }
 
     let proyeccionComoPantallaCompleta = false;
+    let proyeccionOcultaTemporalmente = false;
 
     function esProyeccionSoloPantallaPrincipal() {
         if (displaysList.length <= 1) return true;
@@ -6483,7 +6484,7 @@
 
             // Si hay una sola pantalla externa y el navegador soporta PresentationRequest (Chrome/Edge en PC),
             // intentar primero Presentation API nativa (proyecta en pantalla completa pura sin barra de título).
-            if ('PresentationRequest' in window && indicesActivos.size === 1 && !extensionProyectorDetectada) {
+            if ('PresentationRequest' in window && indicesActivos.size === 1 && !extensionProyectorDetectada && !window.electronProjector) {
                 const [unicoIdx] = indicesActivos;
                 const targetScreen = displaysList[unicoIdx] || displaysList[0];
                 const presReq = new PresentationRequest([obtenerUrlLimpiaProyector()]);
@@ -9012,7 +9013,7 @@
         };
     }
 
-    window.addEventListener('DOMContentLoaded', async () => {
+window.addEventListener('DOMContentLoaded', async () => {
         if (IS_NATIVE_PROJECTOR || IS_OBS_SOURCE) {
             inicializarModoReceptorProyector(IS_OBS_SOURCE);
             return;
@@ -9023,7 +9024,7 @@
 
         cargarListasDesdeStorage();
         setupMediaEvents();
-        detectarPantallas(false);
+        await detectarPantallas(false);
         solicitarPermisoPantallasAlInicio();
         inicializarProteccionBotonAtras();
 
@@ -9076,6 +9077,76 @@
             }
         }
     });
+
+	/* =========================================================================
+       PUENTE NATIVO DE SEGUNDA PANTALLA PARA ELECTRON (WINDOWS)
+       ========================================================================= */
+    (function initElectronNativeProjector() {
+        if (!window.electronProjector) return;
+
+        // Evita que actualizarModoProyeccion intente usar la API web de Chrome
+        solicitarDetallesPantallasSilencioso = async function() {
+            return true;
+        };
+
+        const origDetectarPantallas = detectarPantallas;
+        detectarPantallas = async function(interactive = false) {
+            try {
+                const displays = await window.electronProjector.getDisplays();
+                if (Array.isArray(displays) && displays.length > 0) {
+                    displaysList = displays.map((d, idx) => ({
+                        id: d.id,
+                        label: d.isPrimary
+                            ? `${d.label || 'Pantalla Principal'} (Principal)`
+                            : (d.label || `Pantalla Externa ${idx + 1}`),
+                        left: d.bounds.x,
+                        top: d.bounds.y,
+                        width: d.bounds.width,
+                        height: d.bounds.height,
+                        isPrimary: Boolean(d.isPrimary),
+                        isInternal: Boolean(d.isPrimary)
+                    }));
+                    actualizarSelectPantallas(false);
+                    return;
+                }
+            } catch (e) {
+                console.error('Error leyendo pantallas en Electron:', e);
+            }
+            return origDetectarPantallas(interactive);
+        };
+
+        const origAbrirVentana = abrirVentanaProyectorEnMonitor;
+        abrirVentanaProyectorEnMonitor = function(screenIdx, targetScreen) {
+            const urlProyector = obtenerUrlLimpiaProyector();
+            const displayId = (targetScreen && targetScreen.id !== undefined) ? targetScreen.id : null;
+
+            window.electronProjector.openProjector(displayId, urlProyector).then(() => {
+                setTimeout(() => {
+                    if (currentHimno) enviarEstadoAlProyector(isCurrentlyPlaying);
+                }, 400);
+            }).catch(err => console.error('Error abriendo proyector Electron:', err));
+
+            const proxyWin = {
+                closed: false,
+                isExtensionManaged: true,
+                focus: () => {},
+                close: () => {
+                    proxyWin.closed = true;
+                    window.electronProjector.closeProjector();
+                }
+            };
+            projectionWindowsMap.set(screenIdx, proxyWin);
+            return proxyWin;
+        };
+
+        const origCerrarInactivas = cerrarVentanasProyectorInactivas;
+        cerrarVentanasProyectorInactivas = function(indicesActivosSet) {
+            if (!indicesActivosSet || indicesActivosSet.size === 0) {
+                window.electronProjector.closeProjector();
+            }
+            return origCerrarInactivas(indicesActivosSet);
+        };
+    })();
 </script>
 
 </body>
