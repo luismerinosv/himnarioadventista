@@ -2559,8 +2559,7 @@
 
         /* MODO RECEPTOR PARA FUENTE DE NAVEGADOR EN OBS (?obs=1) */
         body.obs-browser-source #hymn-player-wrapper,
-        body.obs-browser-source #ptrIndicator,
-        body.obs-browser-source #nativeFsPrompt {
+        body.obs-browser-source #ptrIndicator {
             display: none !important;
         }
         body.obs-browser-source #nativeProjectionStage {
@@ -2583,9 +2582,6 @@
 
 <!-- ESCENARIO DE PROYECCIÓN NATIVA EN PANTALLA COMPLETA (SIN VENTANA POPUP NI BARRA DE TÍTULO) -->
 <div id="nativeProjectionStage" style="display:none; position:fixed; inset:0; width:100vw; height:100vh; background:#000; z-index:999999; overflow:hidden; align-items:center; justify-content:center; cursor:pointer;">
-    <div id="nativeFsPrompt" style="display:none; position:fixed; top:20px; left:50%; transform:translateX(-50%); background:rgba(20,14,9,0.92); color:#f4ece1; border:1px solid rgba(198,128,50,0.65); padding:10px 22px; border-radius:999px; font-size:0.95rem; font-weight:600; cursor:pointer; z-index:1000001; box-shadow:0 4px 18px rgba(0,0,0,0.7); white-space:nowrap;">
-        Haz clic aquí o presiona F11 para Pantalla Completa
-    </div>
     <div id="nativeProjPoster" style="position:absolute; inset:0; background:radial-gradient(circle at 50% 42%, #4e2d12 0%, #261508 65%, #120903 100%); display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; z-index:10; padding:20px;">
         <img src="logo-adventista.webp" alt="Logo Adventista" style="max-width:190px; max-height:190px; margin-bottom:18px; object-fit:contain; filter:drop-shadow(0 8px 24px rgba(0,0,0,0.65));">
         <div style="font-size:clamp(1.3rem, 3.8vw, 3.2rem); font-weight:700; letter-spacing:3px; color:#f4ece1; text-shadow:0 3px 16px rgba(0,0,0,0.7); white-space:nowrap;">HIMNARIO ADVENTISTA</div>
@@ -6009,22 +6005,15 @@
             const req = targetEl.requestFullscreen || targetEl.webkitRequestFullscreen || targetEl.msRequestFullscreen;
             if (!req) return Promise.resolve(false);
 
-            const ocultarAviso = () => {
-                const prompt = doc.getElementById('nativeFsPrompt');
-                if (prompt) prompt.style.display = 'none';
-            };
-
             const intentar = (el, opts) => {
                 try {
                     const r = opts ? el.requestFullscreen(opts) : (el.requestFullscreen ? el.requestFullscreen() : req.call(el));
                     if (r && typeof r.then === 'function') {
                         return r.then(() => {
-                            ocultarAviso();
                             return true;
                         });
                     }
                     const ok = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
-                    if (ok) ocultarAviso();
                     return Promise.resolve(ok);
                 } catch (err) {
                     return Promise.reject(err);
@@ -6092,7 +6081,6 @@
                 doc.body.style.cssText = 'margin:0;padding:0;width:100vw;height:100vh;background:#000;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
                 doc.body.innerHTML = `
 <div id="nativeProjectionStage" style="position:fixed;inset:0;width:100vw;height:100vh;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;">
-  <div id="nativeFsPrompt" style="display:none;position:fixed;top:16px;left:50%;transform:translateX(-50%);background:rgba(20,14,9,0.94);color:#f4ece1;border:1px solid rgba(198,128,50,0.75);padding:9px 20px;border-radius:999px;font-size:0.9rem;font-weight:600;cursor:pointer;z-index:1000001;box-shadow:0 4px 18px rgba(0,0,0,0.75);white-space:nowrap;">Haz clic aquí o presiona F11 para Pantalla Completa</div>
   <div id="nativeProjPoster" style="position:absolute;inset:0;background:radial-gradient(circle at 50% 42%, #4e2d12 0%, #261508 65%, #120903 100%);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;z-index:10;padding:20px;">
     <img src="${GITHUB_PAGES_BASE}/logo-adventista.webp" alt="Logo Adventista" style="max-width:190px; max-height:190px; margin-bottom:18px; object-fit:contain; filter:drop-shadow(0 8px 24px rgba(0,0,0,0.65));">
     <div style="font-size:clamp(1.3rem, 3.8vw, 3.2rem); font-weight:700; letter-spacing:3px; color:#f4ece1; text-shadow:0 3px 16px rgba(0,0,0,0.7); white-space:nowrap;">HIMNARIO ADVENTISTA</div>
@@ -6116,8 +6104,6 @@
                         win.moveTo(left, top);
                         win.resizeTo(width, height);
                     } catch (e) {}
-                    const p = win.document.getElementById('nativeFsPrompt');
-                    if (p) p.style.display = 'block';
                 }
             });
 
@@ -6140,7 +6126,6 @@
         if (!win || win.closed) return;
         const doc = win.document;
         const stage = doc.getElementById('nativeProjectionStage');
-        const fsPrompt = doc.getElementById('nativeFsPrompt');
         const poster = doc.getElementById('nativeProjPoster');
         const soloBox = doc.getElementById('nativeProjSoloAudioBox');
         const soloImg = doc.getElementById('nativeProjSoloAudioImg');
@@ -6192,17 +6177,6 @@
         };
 
         if (stage) stage.addEventListener('click', activarFsPopup);
-        if (fsPrompt) {
-            fsPrompt.addEventListener('click', (e) => {
-                e.stopPropagation();
-                activarFsPopup();
-            });
-        }
-        doc.addEventListener('fullscreenchange', () => {
-            if (fsPrompt) {
-                fsPrompt.style.display = doc.fullscreenElement ? 'none' : 'block';
-            }
-        });
         win.addEventListener('keydown', (e) => {
             if (e.key === 'F11') {
                 e.preventDefault();
@@ -6641,7 +6615,6 @@
 
     function inicializarModoReceptorProyector(esModoOBS = false) {
         const stage = document.getElementById('nativeProjectionStage');
-        const fsPrompt = document.getElementById('nativeFsPrompt');
         const poster = document.getElementById('nativeProjPoster');
         const soloBox = document.getElementById('nativeProjSoloAudioBox');
         const soloImg = document.getElementById('nativeProjSoloAudioImg');
@@ -6715,16 +6688,12 @@
                     ? { screen: currentRawScreen, navigationUI: 'hide' }
                     : { navigationUI: 'hide' };
                 req.call(elem, fsOpts).then(() => {
-                    if (fsPrompt) fsPrompt.style.display = 'none';
                 }).catch(() => {
                     req.call(elem, { navigationUI: 'hide' }).then(() => {
-                        if (fsPrompt) fsPrompt.style.display = 'none';
                     }).catch(() => {
-                        if (fsPrompt) fsPrompt.style.display = 'block';
                     });
                 });
             } else if (document.fullscreenElement || document.webkitFullscreenElement) {
-                if (fsPrompt) fsPrompt.style.display = 'none';
             }
         }
 
@@ -6732,18 +6701,6 @@
             activarFullscreenNativo();
             stage.addEventListener('click', activarFullscreenNativo);
             window.addEventListener('pointerdown', activarFullscreenNativo, { once: true });
-            if (fsPrompt) {
-                fsPrompt.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    activarFullscreenNativo();
-                });
-            }
-
-            document.addEventListener('fullscreenchange', () => {
-                if (fsPrompt) {
-                    fsPrompt.style.display = document.fullscreenElement ? 'none' : 'block';
-                }
-            });
 
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'F11') {
@@ -6755,9 +6712,6 @@
             setTimeout(() => {
                 if (!document.fullscreenElement) {
                     activarFullscreenNativo();
-                    if (!document.fullscreenElement && fsPrompt) {
-                        fsPrompt.style.display = 'block';
-                    }
                 }
             }, 250);
         }
