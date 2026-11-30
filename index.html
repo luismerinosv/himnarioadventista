@@ -5973,37 +5973,50 @@
 
             const stage = doc.getElementById('nativeProjectionStage');
             const root = doc.documentElement;
-            const elem = (stage && stage.offsetParent !== null) ? stage : (root || stage);
+            const elem = root || stage;
             if (!elem) return Promise.resolve(false);
 
             const req = elem.requestFullscreen || elem.webkitRequestFullscreen || elem.msRequestFullscreen;
             if (!req) return Promise.resolve(false);
 
-            const intentarFs = (targetEl, opts) => {
+            // IMPORTANTE: Llamar a requestFullscreen de forma SINCRONA sin await intermedio
+            // para no consumir ni expirar la activacion transitoria del usuario (user gesture).
+            const opciones = [];
+            if (screenObj && typeof screenObj === 'object') {
+                opciones.push({ screen: screenObj, navigationUI: 'hide' });
+            }
+            opciones.push({ navigationUI: 'hide' });
+            opciones.push(null);
+
+            for (const opts of opciones) {
                 try {
-                    const res = opts ? req.call(targetEl, opts) : req.call(targetEl);
+                    const res = opts ? req.call(elem, opts) : req.call(elem);
                     if (res && typeof res.then === 'function') {
                         return res.then(() => {
                             const prompt = doc.getElementById('nativeFsPrompt');
                             if (prompt) prompt.style.display = 'none';
                             return true;
-                        }).catch(() => false);
+                        }).catch(() => {
+                            // Fallback sincrono si la promesa con { screen } fue rechazada
+                            try {
+                                const res2 = req.call(elem);
+                                if (res2 && typeof res2.then === 'function') {
+                                    return res2.then(() => {
+                                        const prompt = doc.getElementById('nativeFsPrompt');
+                                        if (prompt) prompt.style.display = 'none';
+                                        return true;
+                                    }).catch(() => false);
+                                }
+                            } catch (e2) {}
+                            return false;
+                        });
                     }
                     return Promise.resolve(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
                 } catch (err) {
-                    return Promise.resolve(false);
+                    // Continuar con la siguiente opcion de forma sincrona
                 }
-            };
-
-            return (async () => {
-                if (screenObj && typeof screenObj === 'object') {
-                    if (await intentarFs(root, { screen: screenObj, navigationUI: 'hide' })) return true;
-                    if (stage && stage !== root && await intentarFs(stage, { screen: screenObj, navigationUI: 'hide' })) return true;
-                }
-                if (await intentarFs(root, { navigationUI: 'hide' })) return true;
-                if (stage && stage !== root && await intentarFs(stage, { navigationUI: 'hide' })) return true;
-                return await intentarFs(root, null);
-            })();
+            }
+            return Promise.resolve(false);
         } catch (e) {
             return Promise.resolve(false);
         }
@@ -6070,40 +6083,69 @@
             return { isExtensionManaged: true };
         }
 
-        // Método nativo Window Management API: abrir popup posicionado en el monitor destino SIN await previo
-        // para conservar la activación transitoria del usuario (transient user activation)
         const winName = `HimnarioProyector_${screenIdx}`;
-        const popupFeatures = `popup=yes,fullscreen=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,directories=no,status=no,scrollbars=no,resizable=yes`;
+        const popupFeatures = `popup=yes,left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,directories=no,status=no,scrollbars=no,resizable=yes`;
 
         let win = projectionWindowsMap.get(screenIdx);
         if (!win || win.closed) {
-            win = window.open(urlProyector, winName, popupFeatures);
+            // 1. Abrir ventana vacia (about:blank) del mismo origen de forma sincrona.
+            // Esto permite llamar a requestFullscreen({ screen }) EN EL MISMO INSTANTE DEL CLIC
+            // antes de que la pagina cargue y sin que el navegador aborte el fullscreen al navegar.
+            win = window.open('', winName, popupFeatures);
             if (!win) {
                 mostrarToast("Permite las ventanas emergentes para proyectar en la pantalla externa.");
                 return null;
             }
             projectionWindowsMap.set(screenIdx, win);
 
-            const posicionarYFullscreen = () => {
-                if (!win || win.closed) return;
-                try {
-                    win.moveTo(left, top);
-                    win.resizeTo(width, height);
-                    win.focus();
-                } catch (e) {}
-                solicitarPantallaCompletaEnVentana(win, rawScreen);
-            };
+            try {
+                win.moveTo(left, top);
+                win.resizeTo(width, height);
+                win.focus();
+            } catch (e) {}
 
-            // Ejecución inmediata dentro del mismo turno síncrono del clic
-            posicionarYFullscreen();
+            // 2. Inyectar inmediatamente el escenario oscuro en el documento sincrono
+            try {
+                const doc = win.document;
+                doc.open();
+                doc.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Proyector - Himnario Adventista</title>
+<style>
+  html, body { margin:0; padding:0; width:100vw; height:100vh; background:#000; overflow:hidden; cursor:none; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  #nativeProjectionStage { position:fixed; inset:0; width:100vw; height:100vh; background:#000; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  #nativeProjPoster { position:absolute; inset:0; background:radial-gradient(circle at 50% 42%, #4e2d12 0%, #261508 65%, #120903 100%); display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; z-index:10; padding:20px; }
+  #nativeFsPrompt { display:none; position:fixed; top:20px; left:50%; transform:translateX(-50%); background:rgba(20,14,9,0.92); color:#f4ece1; border:1px solid rgba(198,128,50,0.65); padding:10px 22px; border-radius:999px; font-size:0.95rem; font-weight:600; cursor:pointer; z-index:1000001; box-shadow:0 4px 18px rgba(0,0,0,0.7); white-space:nowrap; }
+  video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; opacity:0; transition:opacity 0.22s ease-in-out; z-index:1; }
+</style>
+</head>
+<body>
+<div id="nativeProjectionStage">
+  <div id="nativeFsPrompt">Haz clic aquí o presiona F11 para Pantalla Completa</div>
+  <div id="nativeProjPoster">
+    <img src="${GITHUB_PAGES_BASE}/logo-adventista.webp" alt="Logo Adventista" style="max-width:190px; max-height:190px; margin-bottom:18px; object-fit:contain; filter:drop-shadow(0 8px 24px rgba(0,0,0,0.65));">
+    <div style="font-size:clamp(1.3rem, 3.8vw, 3.2rem); font-weight:700; letter-spacing:3px; color:#f4ece1; text-shadow:0 3px 16px rgba(0,0,0,0.7); white-space:nowrap;">HIMNARIO ADVENTISTA</div>
+  </div>
+  <video id="nativeProjVideo1" muted preload="auto" playsinline></video>
+  <video id="nativeProjVideo2" muted preload="auto" playsinline></video>
+</div>
+</body>
+</html>`);
+                doc.close();
+            } catch (e) {}
 
-            const onReady = () => {
-                posicionarYFullscreen();
-                setTimeout(posicionarYFullscreen, 80);
-                setTimeout(posicionarYFullscreen, 250);
-            };
-            win.addEventListener('DOMContentLoaded', onReady, { once: true });
-            win.addEventListener('load', onReady, { once: true });
+            // 3. Solicitar pantalla completa en el monitor destino DENTRO DEL MISMO TURNO SINCRONO DEL CLIC
+            solicitarPantallaCompletaEnVentana(win, rawScreen).then((fsOk) => {
+                if (!fsOk && win && !win.closed) {
+                    const p = win.document.getElementById('nativeFsPrompt');
+                    if (p) p.style.display = 'block';
+                }
+            });
+
+            // 4. Conectar receptor de BroadcastChannel directamente en la ventana sin recargar URL
+            inicializarReceptorEnVentanaPopup(win, rawScreen);
         } else {
             try {
                 win.moveTo(left, top);
@@ -6119,6 +6161,125 @@
         return win;
     }
 
+    function inicializarReceptorEnVentanaPopup(win, rawScreen = null) {
+        if (!win || win.closed) return;
+        const doc = win.document;
+        const stage = doc.getElementById('nativeProjectionStage');
+        const fsPrompt = doc.getElementById('nativeFsPrompt');
+        const poster = doc.getElementById('nativeProjPoster');
+        const v1 = doc.getElementById('nativeProjVideo1');
+        const v2 = doc.getElementById('nativeProjVideo2');
+        let activeV = v1;
+        let currentUrl = '';
+
+        const activarFsPopup = () => {
+            solicitarPantallaCompletaEnVentana(win, rawScreen);
+        };
+
+        if (stage) stage.addEventListener('click', activarFsPopup);
+        if (fsPrompt) {
+            fsPrompt.addEventListener('click', (e) => {
+                e.stopPropagation();
+                activarFsPopup();
+            });
+        }
+        doc.addEventListener('fullscreenchange', () => {
+            if (fsPrompt) {
+                fsPrompt.style.display = doc.fullscreenElement ? 'none' : 'block';
+            }
+        });
+        win.addEventListener('keydown', (e) => {
+            if (e.key === 'F11') {
+                e.preventDefault();
+                activarFsPopup();
+            }
+        });
+
+        const popupChannel = new win.BroadcastChannel('hymn_projection_sync');
+        popupChannel.onmessage = (event) => {
+            const data = event.data;
+            if (!data || !data.type || win.closed) return;
+
+            if (data.type === 'LOAD_AND_PLAY') {
+                if (!doc.fullscreenElement) activarFsPopup();
+                if (poster) poster.style.display = 'none';
+                const nextV = (activeV === v1) ? v2 : v1;
+                nextV.playbackRate = data.playbackRate || 1.0;
+
+                const iniciarReproduccionEnVideo = () => {
+                    nextV.currentTime = data.currentTime || 0;
+                    activeV.style.opacity = '0';
+                    activeV.style.zIndex = '1';
+                    activeV.pause();
+
+                    nextV.style.opacity = '1';
+                    nextV.style.zIndex = '2';
+                    activeV = nextV;
+
+                    if (data.isPlaying) {
+                        nextV.play().catch(() => {});
+                    } else {
+                        nextV.pause();
+                    }
+                };
+
+                if (currentUrl !== data.videoUrl) {
+                    currentUrl = data.videoUrl;
+                    nextV.src = data.videoUrl;
+                    nextV.load();
+                    nextV.onloadeddata = () => {
+                        nextV.onloadeddata = null;
+                        iniciarReproduccionEnVideo();
+                    };
+                } else {
+                    if (Math.abs(activeV.currentTime - (data.currentTime || 0)) > 0.35) {
+                        activeV.currentTime = data.currentTime || 0;
+                    }
+                    activeV.playbackRate = data.playbackRate || 1.0;
+                    if (data.isPlaying) activeV.play().catch(() => {});
+                    else activeV.pause();
+                }
+            } else if (data.type === 'PLAY') {
+                if (poster) poster.style.display = 'none';
+                if (typeof data.currentTime === 'number' && Math.abs(activeV.currentTime - data.currentTime) > 0.35) {
+                    activeV.currentTime = data.currentTime;
+                }
+                activeV.playbackRate = data.playbackRate || 1.0;
+                activeV.play().catch(() => {});
+            } else if (data.type === 'PAUSE') {
+                activeV.pause();
+                if (typeof data.currentTime === 'number') {
+                    activeV.currentTime = data.currentTime;
+                }
+            } else if (data.type === 'STOP') {
+                v1.pause();
+                v2.pause();
+                v1.style.opacity = '0';
+                v2.style.opacity = '0';
+                currentUrl = '';
+                if (poster) poster.style.display = 'flex';
+            } else if (data.type === 'SYNC_TIME') {
+                if (activeV.src && Math.abs(activeV.currentTime - data.currentTime) > 0.35) {
+                    activeV.currentTime = data.currentTime;
+                }
+            } else if (data.type === 'RATE_CHANGE') {
+                v1.playbackRate = data.playbackRate;
+                v2.playbackRate = data.playbackRate;
+            } else if (data.type === 'CLOSE') {
+                popupChannel.close();
+                win.close();
+            }
+        };
+
+        win.addEventListener('beforeunload', () => {
+            try { popupChannel.close(); } catch (e) {}
+        });
+
+        if (currentHimno) {
+            setTimeout(() => enviarEstadoAlProyector(isCurrentlyPlaying), 120);
+        }
+    }
+
     function solicitarPermisoPantallasAlInicio() {
         if (IS_NATIVE_PROJECTOR || IS_OBS_SOURCE) return;
         if (!('getScreenDetails' in window)) return;
@@ -6131,8 +6292,6 @@
             } catch (e) {}
         };
 
-        // Intentar de inmediato y asegurar en la primera interacción del usuario
-        // para que al marcar "Proyectar en" los monitores ya estén cargados sin perder el gesto
         solicitarDetallesPantallasSilencioso().then((ok) => {
             if (!ok) {
                 document.addEventListener('pointerdown', pedirPermiso, { capture: true, once: true });
@@ -6193,19 +6352,18 @@
         return false;
     }
 
-    async function actualizarModoProyeccion() {
+    function actualizarModoProyeccion() {
         const checkbox = document.getElementById('secondaryScreenCheckbox');
         const badge = document.getElementById('projectionStatusBadge');
 
         if (checkbox.checked) {
-            // Si aún no se tienen detalles de monitores, disparar la solicitud SIN await bloqueante
-            // para no perder la activación transitoria del clic al abrir el popup en pantalla completa
+            // Si aún no se tienen detalles de monitores, disparar la solicitud en segundo plano
+            // SIN bloquear el flujo síncrono del clic
             let promesaDetalles = null;
             if ('getScreenDetails' in window && rawScreenDetailsScreens.length === 0) {
                 promesaDetalles = solicitarDetallesPantallasSilencioso();
             }
 
-            // Si solo hay una pantalla o está seleccionada únicamente la pantalla principal, proyectar hace lo mismo que Pantalla Completa
             if (esProyeccionSoloPantallaPrincipal()) {
                 cerrarVentanasProyectorInactivas(new Set());
                 syncChannel.postMessage({ type: 'CLOSE' });
@@ -6281,7 +6439,7 @@
             if (currentHimno) {
                 setTimeout(() => {
                     enviarEstadoAlProyector(isCurrentlyPlaying);
-                }, 450);
+                }, 200);
             }
         } else {
             if (proyeccionComoPantallaCompleta) {
